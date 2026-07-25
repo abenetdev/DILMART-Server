@@ -1,0 +1,308 @@
+const bcrypt = require("bcryptjs");
+const jwt    = require("jsonwebtoken");
+const User   = require("../../models/User");
+const { sendOtpEmail } = require("../../helpers/emailService");
+
+const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+// ── Helper: generate a 6-digit OTP ────────────────────────────────────────
+function generateOtp() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+// ── POST /api/auth/register ────────────────────────────────────────────────
+const registerUser = async (req, res) => {
+  const { userName, email, password } = req.body;
+  try {
+    const existing = await User.findOne({ email });
+
+    if (existing && existing.isEmailVerified) {
+      return res.json({ success: false, message: "User already exists with this email" });
+    }
+
+    const otp         = generateOtp();
+    const otpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+    const hashPassword = await bcrypt.hash(password, 12);
+
+    if (existing && !existing.isEmailVerified) {
+      // Re-use the unverified account — refresh OTP and credentials
+      existing.userName   = userName;
+      existing.password   = hashPassword;
+      existing.otp        = otp;
+      existing.otpExpiresAt = otpExpiresAt;
+      await existing.save();
+    } else {
+      const newUser = new User({
+        userName, email,
+        password:     hashPassword,
+        isEmailVerified: false,
+        otp,
+        otpExpiresAt,
+      });
+      await newUser.save();
+    }
+
+    // Send OTP email (non-blocking — don't fail registration if email fails)
+    try {
+      await sendOtpEmail(email, otp, userName);
+    } catch (emailErr) {
+      console.error("OTP email failed:", emailErr.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "OTP sent to your email address",
+      email,          // pass back so the frontend can pre-fill the verify page
+    });
+  } catch (e) {
+    console.error("registerUser:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// ── POST /api/auth/verify-otp ──────────────────────────────────────────────
+const verifyOtp = async (req, res) => {
+  const { email, otp } = req.body;
+  try {
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "Account not found" });
+    }
+    if (user.isEmailVerified) {
+      return res.status(400).json({ success: false, message: "Email already verified" });
+    }
+    if (!user.otp || !user.otpExpiresAt) {
+      return res.status(400).json({ success: false, message: "No pending verification. Please register again." });
+    }
+    if (new Date() > user.otpExpiresAt) {
+      return res.status(400).json({ success: false, message: "OTP has expired. Please request a new one." });
+    }
+    if (user.otp !== otp.trim()) {
+      return res.status(400).json({ success: false, message: "Incorrect code. Please try again." });
+    }
+
+    // Mark verified, clear OTP
+    user.isEmailVerified = true;
+    user.otp             = null;
+    user.otpExpiresAt    = null;
+    await user.save();
+
+    return res.status(200).json({ success: true, message: "Email verified successfully! You can now sign in." });
+  } catch (e) {
+    console.error("verifyOtp:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// ── POST /api/auth/resend-otp ──────────────────────────────────────────────
+const resendOtp = async (req, res) => {
+  const { email } = req.body;
+  try {
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: "Account not found" });
+    }
+    if (user.isEmailVerified) {
+      return res.status(400).json({ success: false, message: "Email is already verified" });
+    }
+
+    const otp          = generateOtp();
+    user.otp           = otp;
+    user.otpExpiresAt  = new Date(Date.now() + OTP_TTL_MS);
+    await user.save();
+
+    try {
+      await sendOtpEmail(email, otp, user.userName);
+    } catch (emailErr) {
+      console.error("OTP resend email failed:", emailErr.message);
+    }
+
+    return res.status(200).json({ success: true, message: "New OTP sent to your email" });
+  } catch (e) {
+    console.error("resendOtp:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// ── POST /api/auth/login ───────────────────────────────────────────────────
+const loginUser = async (req, res) => {
+  const { email, password } = req.body;
+  try {
+    const checkUser = await User.findOne({ email });
+    if (!checkUser) {
+      return res.json({ success: false, message: "User doesn't exist. Please register first." });
+    }
+
+    const checkPasswordMatch = await bcrypt.compare(password, checkUser.password);
+    if (!checkPasswordMatch) {
+      return res.json({ success: false, message: "Incorrect email or password" });
+    }
+
+    if (checkUser.accountStatus === "deleted") {
+      return res.json({ success: false, message: "This account has been removed." });
+    }
+    if (checkUser.accountStatus === "deactivated") {
+      return res.json({ success: false, message: "Your account has been deactivated. Please contact support." });
+    }
+
+    // Block unverified accounts — send them to the OTP page
+    if (!checkUser.isEmailVerified) {
+      return res.json({
+        success: false,
+        requiresVerification: true,
+        email: checkUser.email,
+        message: "Please verify your email before signing in.",
+      });
+    }
+
+    const userId = checkUser._id.toString();
+    const token  = jwt.sign(
+      {
+        id:           userId,
+        role:         checkUser.role,
+        email:        checkUser.email,
+        userName:     checkUser.userName,
+        tokenVersion: checkUser.tokenVersion ?? 0,
+      },
+      JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+
+    const isProduction = process.env.NODE_ENV === "production";
+    res.cookie("token", token, {
+      httpOnly: true,
+      secure:   isProduction,
+      sameSite: isProduction ? "strict" : "lax",
+      maxAge:   7 * 24 * 60 * 60 * 1000,
+    }).json({
+      success: true,
+      message: "Logged in successfully",
+      user: { email: checkUser.email, role: checkUser.role, id: userId, userName: checkUser.userName },
+    });
+  } catch (e) {
+    console.error("loginUser:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// ── POST /api/auth/logout ──────────────────────────────────────────────────
+const logoutUser = (req, res) => {
+  res.clearCookie("token").json({ success: true, message: "Logged out successfully!" });
+};
+
+// ── Auth middleware ────────────────────────────────────────────────────────
+const authMiddleware = async (req, res, next) => {
+  const token = req.cookies.token;
+  if (!token) return res.status(401).json({ success: false, message: "Unauthorised user!" });
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const userId  = decoded.id || decoded._id;
+
+    // Validate against DB: catches suspended accounts and force-logouts
+    const user = await User.findById(userId).select("accountStatus tokenVersion").lean();
+    if (!user) {
+      return res.status(401).json({ success: false, message: "Unauthorised user!" });
+    }
+    if (user.accountStatus === "deactivated" || user.accountStatus === "deleted") {
+      return res.status(401).json({ success: false, message: "Your account has been suspended." });
+    }
+    // Token version mismatch → session was invalidated (force logout or password reset)
+    if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      return res.status(401).json({ success: false, message: "Session expired. Please log in again." });
+    }
+
+    req.user = { ...decoded, id: userId ? userId.toString() : undefined };
+    next();
+  } catch {
+    res.status(401).json({ success: false, message: "Unauthorised user!" });
+  }
+};
+
+const adminMiddleware = async (req, res, next) => {
+  const token = req.cookies.token;
+  if (!token) return res.status(401).json({ success: false, message: "Unauthorised user!" });
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    if (decoded.role !== "admin") {
+      return res.status(403).json({ success: false, message: "Admin access required" });
+    }
+    const userId = decoded.id || decoded._id;
+    req.user = { ...decoded, id: userId ? userId.toString() : undefined };
+    next();
+  } catch {
+    res.status(401).json({ success: false, message: "Unauthorised user!" });
+  }
+};
+
+// ── PUT /api/auth/profile ──────────────────────────────────────────────────
+const updateProfile = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { userName, email } = req.body;
+
+    if (!userName?.trim() || !email?.trim()) {
+      return res.status(400).json({ success: false, message: "Name and email are required" });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+
+    const emailTaken = await User.findOne({ email: email.trim().toLowerCase(), _id: { $ne: userId } });
+    if (emailTaken) return res.status(400).json({ success: false, message: "Email is already in use" });
+
+    user.userName = userName.trim();
+    user.email    = email.trim().toLowerCase();
+    await user.save();
+
+    const token = jwt.sign(
+      { id: user._id.toString(), role: user.role, email: user.email, userName: user.userName },
+      JWT_SECRET,
+      { expiresIn: "60m" }
+    );
+
+    const isProduction = process.env.NODE_ENV === "production";
+    res.cookie("token", token, {
+      httpOnly: true, secure: isProduction, sameSite: isProduction ? "strict" : "lax",
+      maxAge: 60 * 60 * 1000,
+    }).json({ success: true, message: "Profile updated successfully", user: { id: user._id.toString(), email: user.email, role: user.role, userName: user.userName } });
+  } catch (e) {
+    console.error("updateProfile:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// ── PUT /api/auth/change-password ──────────────────────────────────────────
+const changePassword = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword || newPassword.length < 6) {
+      return res.status(400).json({ success: false, message: "Current password required. New password must be at least 6 characters." });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+
+    const match = await bcrypt.compare(currentPassword, user.password);
+    if (!match) return res.status(400).json({ success: false, message: "Current password is incorrect" });
+
+    user.password = await bcrypt.hash(newPassword, 12);
+    await user.save();
+
+    res.status(200).json({ success: true, message: "Password changed successfully" });
+  } catch (e) {
+    console.error("changePassword:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+module.exports = {
+  registerUser, verifyOtp, resendOtp,
+  loginUser, logoutUser,
+  authMiddleware, adminMiddleware,
+  updateProfile, changePassword,
+};
