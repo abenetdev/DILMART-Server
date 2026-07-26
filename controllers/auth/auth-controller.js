@@ -174,8 +174,8 @@ const loginUser = async (req, res) => {
     const isProduction = process.env.NODE_ENV === "production";
     res.cookie("token", token, {
       httpOnly: true,
-      secure:   isProduction,
-      sameSite: isProduction ? "strict" : "lax",
+      secure:   isProduction,           // HTTPS only in production
+      sameSite: isProduction ? "none" : "lax",  // "none" required for cross-origin (Vercel → Render)
       maxAge:   7 * 24 * 60 * 60 * 1000,
     }).json({
       success: true,
@@ -265,7 +265,7 @@ const updateProfile = async (req, res) => {
 
     const isProduction = process.env.NODE_ENV === "production";
     res.cookie("token", token, {
-      httpOnly: true, secure: isProduction, sameSite: isProduction ? "strict" : "lax",
+      httpOnly: true, secure: isProduction, sameSite: isProduction ? "none" : "lax",
       maxAge: 60 * 60 * 1000,
     }).json({ success: true, message: "Profile updated successfully", user: { id: user._id.toString(), email: user.email, role: user.role, userName: user.userName } });
   } catch (e) {

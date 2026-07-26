@@ -37,6 +37,10 @@ const { initNotificationService } = require("./services/notificationService");
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Trust the first proxy (required on Render/Heroku/etc. so express-rate-limit
+// and other middleware can read the real client IP from X-Forwarded-For)
+app.set("trust proxy", 1);
+
 // Allowed origins: production Vercel URL + local dev
 const allowedOrigins = [
   process.env.CLIENT_BASE_URL,       // e.g. https://your-app.vercel.app

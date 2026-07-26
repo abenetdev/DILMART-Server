@@ -47,7 +47,7 @@ router.post("/login", authRateLimiter, async (req, res) => {
     res.cookie("token", token, {
       httpOnly: true,
       secure:   isProduction,
-      sameSite: isProduction ? "strict" : "lax",
+      sameSite: isProduction ? "none" : "lax",
       maxAge:   8 * 60 * 60 * 1000, // 8 hours — shorter session for admin
     }).json({
       success: true,
@@ -124,7 +124,7 @@ router.patch("/profile", adminMiddleware, async (req, res) => {
     res.cookie("token", token, {
       httpOnly: true,
       secure:   isProduction,
-      sameSite: isProduction ? "strict" : "lax",
+      sameSite: isProduction ? "none" : "lax",
       maxAge:   8 * 60 * 60 * 1000,
     }).json({
       success: true,
@@ -180,7 +180,7 @@ router.patch("/change-password", adminMiddleware, async (req, res) => {
     res.cookie("token", token, {
       httpOnly: true,
       secure:   isProduction,
-      sameSite: isProduction ? "strict" : "lax",
+      sameSite: isProduction ? "none" : "lax",
       maxAge:   8 * 60 * 60 * 1000,
     }).json({ success: true, message: "Password changed successfully" });
   } catch (e) {
