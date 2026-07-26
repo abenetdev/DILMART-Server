@@ -40,10 +40,9 @@ const migrateAdminToVendor = async () => {
     console.log('\n✨ Migration completed successfully!');
     process.exit(0);
   } catch (error) {
-    console.error('❌ Migration failed:', error);
+    console.error('Migration failed:', error);
     process.exit(1);
   }
 };
 
-// Run the migration
 migrateAdminToVendor();

@@ -37,12 +37,18 @@ const { initNotificationService } = require("./services/notificationService");
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Allowed origins: production Vercel URL + local dev
+const allowedOrigins = [
+  process.env.CLIENT_BASE_URL,       // e.g. https://your-app.vercel.app
+  "http://localhost:5173",           // local dev fallback
+].filter(Boolean);
+
 // ── HTTP server + Socket.IO ────────────────────────────────────────────────
 const httpServer = http.createServer(app);
 
 const io = new Server(httpServer, {
   cors: {
-    origin:      "http://localhost:5173",
+    origin:      allowedOrigins,
     methods:     ["GET", "POST"],
     credentials: true,
   },
@@ -78,7 +84,7 @@ connectDB();
 
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: allowedOrigins,
     methods: ["GET", "POST", "DELETE", "PUT", "PATCH"],
     allowedHeaders: [
       "Content-Type",
