@@ -3,9 +3,12 @@ const nodemailer = require("nodemailer");
 // ── Transporter ────────────────────────────────────────────────────────────
 function createTransporter() {
   return nodemailer.createTransport({
-    host:   process.env.SMTP_HOST   || "smtp.gmail.com",
-    port:   parseInt(process.env.SMTP_PORT || "587"),
-    secure: process.env.SMTP_SECURE === "true", // true for 465
+    host:             process.env.SMTP_HOST   || "smtp.gmail.com",
+    port:             parseInt(process.env.SMTP_PORT || "465"),
+    secure:           process.env.SMTP_SECURE === "true", // true for 465, false for 587
+    connectionTimeout: 10000,  // fail after 10s instead of hanging
+    greetingTimeout:   10000,
+    socketTimeout:     10000,
     auth: {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
