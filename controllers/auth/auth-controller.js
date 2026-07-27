@@ -43,17 +43,21 @@ const registerUser = async (req, res) => {
       await newUser.save();
     }
 
-    // Send OTP email (non-blocking — don't fail registration if email fails)
+    // Send OTP email — if it fails, tell the user instead of silently swallowing it
     try {
       await sendOtpEmail(email, otp, userName);
     } catch (emailErr) {
       console.error("OTP email failed:", emailErr.message);
+      return res.status(500).json({
+        success: false,
+        message: "Account created but we couldn't send the verification email. Please try registering again or contact support.",
+      });
     }
 
     return res.status(200).json({
       success: true,
       message: "OTP sent to your email address",
-      email,          // pass back so the frontend can pre-fill the verify page
+      email,
     });
   } catch (e) {
     console.error("registerUser:", e);
@@ -118,6 +122,10 @@ const resendOtp = async (req, res) => {
       await sendOtpEmail(email, otp, user.userName);
     } catch (emailErr) {
       console.error("OTP resend email failed:", emailErr.message);
+      return res.status(500).json({
+        success: false,
+        message: "Couldn't send the verification email. Please check your email address or try again later.",
+      });
     }
 
     return res.status(200).json({ success: true, message: "New OTP sent to your email" });
