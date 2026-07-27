@@ -174,12 +174,15 @@ const loginUser = async (req, res) => {
     const isProduction = process.env.NODE_ENV === "production";
     res.cookie("token", token, {
       httpOnly: true,
-      secure:   isProduction,           // HTTPS only in production
-      sameSite: isProduction ? "none" : "lax",  // "none" required for cross-origin (Vercel → Render)
+      secure:   isProduction,
+      sameSite: isProduction ? "none" : "lax",
       maxAge:   7 * 24 * 60 * 60 * 1000,
     }).json({
       success: true,
       message: "Logged in successfully",
+      // Return token in body so clients that can't use cross-site cookies
+      // (e.g. Chrome incognito) can store it in localStorage instead
+      token,
       user: { email: checkUser.email, role: checkUser.role, id: userId, userName: checkUser.userName },
     });
   } catch (e) {
@@ -195,7 +198,13 @@ const logoutUser = (req, res) => {
 
 // ── Auth middleware ────────────────────────────────────────────────────────
 const authMiddleware = async (req, res, next) => {
-  const token = req.cookies.token;
+  // Read token from Authorization header first (works in all browsers + incognito),
+  // fall back to httpOnly cookie for backward compatibility
+  const authHeader = req.headers["authorization"];
+  const token = (authHeader && authHeader.startsWith("Bearer "))
+    ? authHeader.slice(7)
+    : req.cookies.token;
+
   if (!token) return res.status(401).json({ success: false, message: "Unauthorised user!" });
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
@@ -222,7 +231,11 @@ const authMiddleware = async (req, res, next) => {
 };
 
 const adminMiddleware = async (req, res, next) => {
-  const token = req.cookies.token;
+  const authHeader = req.headers["authorization"];
+  const token = (authHeader && authHeader.startsWith("Bearer "))
+    ? authHeader.slice(7)
+    : req.cookies.token;
+
   if (!token) return res.status(401).json({ success: false, message: "Unauthorised user!" });
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
@@ -267,7 +280,7 @@ const updateProfile = async (req, res) => {
     res.cookie("token", token, {
       httpOnly: true, secure: isProduction, sameSite: isProduction ? "none" : "lax",
       maxAge: 60 * 60 * 1000,
-    }).json({ success: true, message: "Profile updated successfully", user: { id: user._id.toString(), email: user.email, role: user.role, userName: user.userName } });
+    }).json({ success: true, message: "Profile updated successfully", token, user: { id: user._id.toString(), email: user.email, role: user.role, userName: user.userName } });
   } catch (e) {
     console.error("updateProfile:", e);
     res.status(500).json({ success: false, message: "Server error" });

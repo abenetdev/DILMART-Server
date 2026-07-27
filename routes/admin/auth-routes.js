@@ -52,6 +52,7 @@ router.post("/login", authRateLimiter, async (req, res) => {
     }).json({
       success: true,
       message: "Signed in successfully",
+      token,
       user: { email: user.email, role: user.role, id: user._id.toString(), userName: user.userName },
     });
   } catch (e) {
