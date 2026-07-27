@@ -15,7 +15,21 @@ router.post("/resend-otp",  authRateLimiter, resendOtp);
 router.post("/login",       authRateLimiter, loginUser);
 router.post("/logout",      logoutUser);
 router.get("/check-auth",   authMiddleware, (req, res) => {
-  res.status(200).json({ success: true, message: "Authenticated user!", user: req.user });
+  // Re-issue the token so the client can refresh its localStorage copy
+  const jwt      = require("jsonwebtoken");
+  const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+  const token = jwt.sign(
+    {
+      id:           req.user.id,
+      role:         req.user.role,
+      email:        req.user.email,
+      userName:     req.user.userName,
+      tokenVersion: req.user.tokenVersion ?? 0,
+    },
+    JWT_SECRET,
+    { expiresIn: "7d" }
+  );
+  res.status(200).json({ success: true, message: "Authenticated user!", token, user: req.user });
 });
 router.put("/profile",         authMiddleware, updateProfile);
 router.put("/change-password", authMiddleware, changePassword);
