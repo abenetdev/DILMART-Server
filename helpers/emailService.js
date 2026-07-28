@@ -1,12 +1,13 @@
 require('dotenv').config();
 const nodemailer = require("nodemailer");
+
 // ── Transporter ────────────────────────────────────────────────────────────
 function createTransporter() {
   return nodemailer.createTransport({
-    host:             process.env.SMTP_HOST   || "smtp.gmail.com",
-    port:             parseInt(process.env.SMTP_PORT || "465"),
-    secure:           process.env.SMTP_SECURE === "true", // true for 465, false for 587
-    connectionTimeout: 10000,  // fail after 10s instead of hanging
+    host:              process.env.SMTP_HOST   || "smtp.gmail.com",
+    port:              parseInt(process.env.SMTP_PORT || "465"),
+    secure:            process.env.SMTP_SECURE === "true", // true for 465, false for 587
+    connectionTimeout: 10000,
     greetingTimeout:   10000,
     socketTimeout:     10000,
     auth: {
@@ -15,6 +16,21 @@ function createTransporter() {
     },
   });
 }
+
+// ── Verify SMTP connection on server startup ───────────────────────────────
+// This logs the exact error so you can see it in Render's log dashboard
+async function verifySmtpConnection() {
+  try {
+    const transporter = createTransporter();
+    await transporter.verify();
+    console.log(`✅ SMTP ready — ${process.env.SMTP_HOST}:${process.env.SMTP_PORT} (secure=${process.env.SMTP_SECURE})`);
+  } catch (err) {
+    console.error(`❌ SMTP connection FAILED — ${err.message}`);
+    console.error(`   Host: ${process.env.SMTP_HOST}, Port: ${process.env.SMTP_PORT}, Secure: ${process.env.SMTP_SECURE}, User: ${process.env.SMTP_USER}`);
+  }
+}
+
+verifySmtpConnection();
 
 // ── OTP email template ─────────────────────────────────────────────────────
 function otpEmailHtml(otp, userName) {
