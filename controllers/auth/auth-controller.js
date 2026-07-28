@@ -201,7 +201,15 @@ const loginUser = async (req, res) => {
 
 // ── POST /api/auth/logout ──────────────────────────────────────────────────
 const logoutUser = (req, res) => {
-  res.clearCookie("token").json({ success: true, message: "Logged out successfully!" });
+  const isProduction = process.env.NODE_ENV === "production";
+  // Must pass the same options used when setting the cookie,
+  // otherwise the browser ignores the clear instruction
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure:   isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    path:     "/",
+  }).json({ success: true, message: "Logged out successfully!" });
 };
 
 // ── Auth middleware ────────────────────────────────────────────────────────
