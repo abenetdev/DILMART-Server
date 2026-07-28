@@ -6,6 +6,7 @@ const {
   authMiddleware,
   updateProfile, changePassword,
 } = require("../../controllers/auth/auth-controller");
+const { googleAuth } = require("../../controllers/auth/google-auth-controller");
 
 const router = express.Router();
 
@@ -13,6 +14,7 @@ router.post("/register",    authRateLimiter, registerUser);
 router.post("/verify-otp",  authRateLimiter, verifyOtp);
 router.post("/resend-otp",  authRateLimiter, resendOtp);
 router.post("/login",       authRateLimiter, loginUser);
+router.post("/google",      authRateLimiter, googleAuth);   // Google OAuth
 router.post("/logout",      logoutUser);
 router.get("/check-auth",   authMiddleware, (req, res) => {
   // Re-issue the token so the client can refresh its localStorage copy
