@@ -432,7 +432,7 @@ const confirmDeliveryByCustomer = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: "Thank you! Your confirmation has been recorded. The vendor will be paid after admin review.",
+      message: "Thank you! Your confirmation has been recorded.",
       data: order,
     });
   } catch (e) {
