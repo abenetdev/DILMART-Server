@@ -47,10 +47,22 @@ const registerUser = async (req, res) => {
     try {
       await sendOtpEmail(email, otp, userName);
     } catch (emailErr) {
-      console.error("OTP email failed:", emailErr.message);
+      console.error("OTP email failed:", emailErr);
+      
+      // Provide more specific error guidance
+      let userMessage = "Account created but we couldn't send the verification email.";
+      
+      if (emailErr.message?.includes("onboarding@resend.dev")) {
+        userMessage += " The sandbox email domain (onboarding@resend.dev) can only send to your own verified email address during testing. Please verify your domain in Resend or use your verified email.";
+      } else if (emailErr.message?.includes("API key")) {
+        userMessage += " Email service configuration issue. Please contact support.";
+      } else {
+        userMessage += ` Error: ${emailErr.message || "Unknown error"}. Please try again or contact support.`;
+      }
+      
       return res.status(500).json({
         success: false,
-        message: "Account created but we couldn't send the verification email. Please try registering again or contact support.",
+        message: userMessage,
       });
     }
 

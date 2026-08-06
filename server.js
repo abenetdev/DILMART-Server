@@ -23,17 +23,25 @@ const vendorWalletRouter = require("./routes/vendor/wallet-routes");
 const vendorDashboardRouter = require("./routes/vendor/dashboard-routes");
 const vendorNotificationRouter = require("./routes/vendor/notification-routes");
 
-const shopProductsRouter = require("./routes/shop/products-routes");
-const shopCartRouter = require("./routes/shop/cart-routes");
-const shopAddressRouter = require("./routes/shop/address-routes");
-const shopOrderRouter = require("./routes/shop/order-routes");
-const shopSearchRouter = require("./routes/shop/search-routes");
-const shopReviewRouter = require("./routes/shop/review-routes");
+const shopProductsRouter    = require("./routes/shop/products-routes");
+const shopCartRouter        = require("./routes/shop/cart-routes");
+const shopAddressRouter     = require("./routes/shop/address-routes");
+const shopOrderRouter       = require("./routes/shop/order-routes");
+const shopSearchRouter      = require("./routes/shop/search-routes");
+const shopReviewRouter      = require("./routes/shop/review-routes");
+const shopWishlistRouter    = require("./routes/shop/wishlist-routes");
+const shopHomeRouter        = require("./routes/shop/home-routes");
+const shopStoreRouter       = require("./routes/shop/store-routes");
+const shopSellerRouter      = require("./routes/shop/seller-routes");
 
-const commonFeatureRouter = require("./routes/common/feature-routes");
+const adminAuthRouter             = require("./routes/admin/auth-routes");
+const adminSellerAppRouter        = require("./routes/admin/seller-application-routes");
+const adminCustomersRouter        = require("./routes/admin/customers-routes");
+const vendorProfileRouter         = require("./routes/vendor/profile-routes");
+const commonFeatureRouter         = require("./routes/common/feature-routes");
 const { connectDB } = require("./config/db");
-const { initNotificationService } = require("./services/notificationService");
 
+const { initNotificationService } = require("./services/notificationService");
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -106,35 +114,33 @@ app.use(express.json());
 
 app.use("/api/auth", authRouter);
 
-app.use("/api/admin/auth",         require("./routes/admin/auth-routes"));
-app.use("/api/admin/dashboard", adminDashboardRouter);
-app.use("/api/admin/vendors", adminVendorsRouter);
-app.use("/api/admin/withdrawals", adminWithdrawalsRouter);
-app.use("/api/admin/products", adminProductsRouter);
-app.use("/api/admin/orders", adminOrderRouter);
+app.use("/api/admin/auth",                adminAuthRouter);
+app.use("/api/admin/dashboard",           adminDashboardRouter);
+app.use("/api/admin/vendors",             adminVendorsRouter);
+app.use("/api/admin/withdrawals",         adminWithdrawalsRouter);
+app.use("/api/admin/products",            adminProductsRouter);
+app.use("/api/admin/orders",              adminOrderRouter);
+app.use("/api/admin/seller-applications", adminSellerAppRouter);
+app.use("/api/admin/customers",           adminCustomersRouter);
 
-// Vendor routes
 app.use("/api/vendor/products",      vendorProductsRouter);
 app.use("/api/vendor/orders",        vendorOrderRouter);
 app.use("/api/vendor/store",         vendorStoreRouter);
 app.use("/api/vendor/wallet",        vendorWalletRouter);
 app.use("/api/vendor/dashboard",     vendorDashboardRouter);
 app.use("/api/vendor/notifications", vendorNotificationRouter);
-app.use("/api/vendor/profile",       require("./routes/vendor/profile-routes"));
+app.use("/api/vendor/profile",       vendorProfileRouter);
 
 app.use("/api/shop/products", shopProductsRouter);
-app.use("/api/shop/cart", shopCartRouter);
-app.use("/api/shop/address", shopAddressRouter);
-app.use("/api/shop/order", shopOrderRouter);
-app.use("/api/shop/search", shopSearchRouter);
-app.use("/api/shop/review", shopReviewRouter);
-app.use("/api/shop/wishlist", require("./routes/shop/wishlist-routes"));
-app.use("/api/shop/home", require("./routes/shop/home-routes"));
-app.use("/api/shop/store", require("./routes/shop/store-routes"));
-app.use("/api/shop/seller", require("./routes/shop/seller-routes"));
-
-app.use("/api/admin/seller-applications", require("./routes/admin/seller-application-routes"));
-app.use("/api/admin/customers",           require("./routes/admin/customers-routes"));
+app.use("/api/shop/cart",     shopCartRouter);
+app.use("/api/shop/address",  shopAddressRouter);
+app.use("/api/shop/order",    shopOrderRouter);
+app.use("/api/shop/search",   shopSearchRouter);
+app.use("/api/shop/review",   shopReviewRouter);
+app.use("/api/shop/wishlist", shopWishlistRouter);
+app.use("/api/shop/home",     shopHomeRouter);
+app.use("/api/shop/store",    shopStoreRouter);
+app.use("/api/shop/seller",   shopSellerRouter);
 
 app.use("/api/common/feature", commonFeatureRouter);
 

@@ -123,8 +123,6 @@ function normaliseProduct(p) {
   };
 }
 
-module.exports = { getFilteredProducts, getProductDetails, normaliseProduct, getSuperDeals };
-
 // ── GET /api/shop/products/super-deals ────────────────────────────────────
 async function getSuperDeals(req, res) {
   try {
@@ -173,3 +171,5 @@ async function getSuperDeals(req, res) {
     res.status(500).json({ success: false, message: "Server error" });
   }
 }
+
+module.exports = { getFilteredProducts, getProductDetails, normaliseProduct, getSuperDeals };

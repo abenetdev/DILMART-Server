@@ -16,6 +16,21 @@ router.post("/resend-otp",  authRateLimiter, resendOtp);
 router.post("/login",       authRateLimiter, loginUser);
 router.post("/google",      authRateLimiter, googleAuth);   // Google OAuth
 router.post("/logout",      logoutUser);
+
+// ── Dev-only: test Resend email without creating an account ───────────────
+if (process.env.NODE_ENV !== "production") {
+  router.post("/test-email", async (req, res) => {
+    const { sendOtpEmail } = require("../../helpers/emailService");
+    const { to } = req.body;
+    if (!to) return res.status(400).json({ success: false, message: "Provide a 'to' email in the request body" });
+    try {
+      await sendOtpEmail(to, "123456", "Test User");
+      res.json({ success: true, message: `Test OTP email sent to ${to}` });
+    } catch (err) {
+      res.status(500).json({ success: false, message: err.message, details: err });
+    }
+  });
+}
 router.get("/check-auth",   authMiddleware, (req, res) => {
   // Re-issue the token so the client can refresh its localStorage copy
   const jwt      = require("jsonwebtoken");
