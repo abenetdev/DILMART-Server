@@ -17,11 +17,12 @@ const adminWithdrawalsRouter = require("./routes/admin/withdrawals-routes");
 
 // Vendor routes
 const vendorProductsRouter = require("./routes/vendor/products-routes");
-const vendorOrderRouter = require("./routes/vendor/order-routes");
-const vendorStoreRouter = require("./routes/vendor/store-routes");
-const vendorWalletRouter = require("./routes/vendor/wallet-routes");
+const vendorOrderRouter    = require("./routes/vendor/order-routes");
+const vendorStoreRouter    = require("./routes/vendor/store-routes");
+const vendorWalletRouter   = require("./routes/vendor/wallet-routes");
 const vendorDashboardRouter = require("./routes/vendor/dashboard-routes");
 const vendorNotificationRouter = require("./routes/vendor/notification-routes");
+const vendorReturnRouter   = require("./routes/vendor/return-routes");
 
 const shopProductsRouter    = require("./routes/shop/products-routes");
 const shopCartRouter        = require("./routes/shop/cart-routes");
@@ -33,10 +34,12 @@ const shopWishlistRouter    = require("./routes/shop/wishlist-routes");
 const shopHomeRouter        = require("./routes/shop/home-routes");
 const shopStoreRouter       = require("./routes/shop/store-routes");
 const shopSellerRouter      = require("./routes/shop/seller-routes");
+const shopReturnRouter      = require("./routes/shop/return-routes");
 
 const adminAuthRouter             = require("./routes/admin/auth-routes");
 const adminSellerAppRouter        = require("./routes/admin/seller-application-routes");
 const adminCustomersRouter        = require("./routes/admin/customers-routes");
+const adminReturnRouter           = require("./routes/admin/return-routes");
 const vendorProfileRouter         = require("./routes/vendor/profile-routes");
 const commonFeatureRouter         = require("./routes/common/feature-routes");
 const { connectDB } = require("./config/db");
@@ -122,6 +125,7 @@ app.use("/api/admin/products",            adminProductsRouter);
 app.use("/api/admin/orders",              adminOrderRouter);
 app.use("/api/admin/seller-applications", adminSellerAppRouter);
 app.use("/api/admin/customers",           adminCustomersRouter);
+app.use("/api/admin/returns",             adminReturnRouter);
 
 app.use("/api/vendor/products",      vendorProductsRouter);
 app.use("/api/vendor/orders",        vendorOrderRouter);
@@ -130,6 +134,7 @@ app.use("/api/vendor/wallet",        vendorWalletRouter);
 app.use("/api/vendor/dashboard",     vendorDashboardRouter);
 app.use("/api/vendor/notifications", vendorNotificationRouter);
 app.use("/api/vendor/profile",       vendorProfileRouter);
+app.use("/api/vendor/returns",       vendorReturnRouter);
 
 app.use("/api/shop/products", shopProductsRouter);
 app.use("/api/shop/cart",     shopCartRouter);
@@ -141,6 +146,7 @@ app.use("/api/shop/wishlist", shopWishlistRouter);
 app.use("/api/shop/home",     shopHomeRouter);
 app.use("/api/shop/store",    shopStoreRouter);
 app.use("/api/shop/seller",   shopSellerRouter);
+app.use("/api/shop/returns",  shopReturnRouter);
 
 app.use("/api/common/feature", commonFeatureRouter);
 

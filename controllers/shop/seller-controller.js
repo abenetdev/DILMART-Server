@@ -1,18 +1,45 @@
 const jwt = require("jsonwebtoken");
-const SellerApplication = require("../../models/SellerApplication");
-const User              = require("../../models/User");
-const Store             = require("../../models/Store");
+const cloudinary            = require("cloudinary").v2;
+const SellerApplication     = require("../../models/SellerApplication");
+const User                  = require("../../models/User");
+const Store                 = require("../../models/Store");
 
 const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+
+// Helper: upload a buffer to Cloudinary
+const uploadToCloudinary = (buffer, mimetype) => {
+  return new Promise((resolve, reject) => {
+    const b64     = Buffer.from(buffer).toString("base64");
+    const dataUri = `data:${mimetype};base64,${b64}`;
+    cloudinary.uploader.upload(
+      dataUri,
+      { folder: "seller-documents", resource_type: "auto" },
+      (err, result) => { if (err) reject(err); else resolve(result); }
+    );
+  });
+};
 
 // ── POST /api/shop/seller/apply ────────────────────────────────────────────
 const applyToBecomeSeller = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { storeName, storeDescription, phone } = req.body;
+    const {
+      storeName,
+      storeDescription,
+      storeLocation,
+      category,
+      phone,
+      vendorEmail,       // "current" | an actual email address
+    } = req.body;
 
     if (!storeName?.trim()) {
       return res.status(400).json({ success: false, message: "Store name is required" });
+    }
+    if (!storeLocation?.trim()) {
+      return res.status(400).json({ success: false, message: "Store physical location is required" });
+    }
+    if (!phone?.trim()) {
+      return res.status(400).json({ success: false, message: "Phone number is required" });
     }
 
     const user = await User.findById(userId);
@@ -21,6 +48,35 @@ const applyToBecomeSeller = async (req, res) => {
     // Already a vendor
     if (user.role === "vendor") {
       return res.status(400).json({ success: false, message: "You are already a vendor" });
+    }
+
+    // Resolve the vendor email
+    const resolvedVendorEmail =
+      !vendorEmail || vendorEmail === "current" || vendorEmail.trim() === ""
+        ? user.email
+        : vendorEmail.trim().toLowerCase();
+
+    // Validate the "another email" isn't already in use by a different account
+    if (resolvedVendorEmail !== user.email) {
+      const emailTaken = await User.findOne({
+        email: resolvedVendorEmail,
+        _id: { $ne: userId },
+      });
+      if (emailTaken) {
+        return res.status(400).json({
+          success: false,
+          message: "That email address is already associated with another account.",
+        });
+      }
+    }
+
+    // Handle licence document upload
+    let licenceDocumentUrl      = "";
+    let licenceDocumentPublicId = "";
+    if (req.file) {
+      const uploadResult        = await uploadToCloudinary(req.file.buffer, req.file.mimetype);
+      licenceDocumentUrl        = uploadResult.secure_url;
+      licenceDocumentPublicId   = uploadResult.public_id;
     }
 
     // Duplicate application
@@ -36,9 +92,16 @@ const applyToBecomeSeller = async (req, res) => {
         return res.status(400).json({ success: false, message: "Application already approved" });
       }
       // Rejected — allow reapply by updating existing record
-      existing.storeName        = storeName.trim();
-      existing.storeDescription = storeDescription || "";
-      existing.phone            = phone || "";
+      existing.storeName              = storeName.trim();
+      existing.storeDescription       = storeDescription || "";
+      existing.storeLocation          = storeLocation.trim();
+      existing.category               = category || "other";
+      existing.phone                  = phone.trim();
+      existing.vendorEmail            = resolvedVendorEmail;
+      if (licenceDocumentUrl) {
+        existing.licenceDocumentUrl      = licenceDocumentUrl;
+        existing.licenceDocumentPublicId = licenceDocumentPublicId;
+      }
       existing.status           = "pending";
       existing.adminNote        = "";
       existing.reviewedAt       = undefined;
@@ -46,9 +109,14 @@ const applyToBecomeSeller = async (req, res) => {
     } else {
       await SellerApplication.create({
         userId,
-        storeName: storeName.trim(),
-        storeDescription: storeDescription || "",
-        phone: phone || "",
+        storeName:              storeName.trim(),
+        storeDescription:       storeDescription || "",
+        storeLocation:          storeLocation.trim(),
+        category:               category || "other",
+        phone:                  phone.trim(),
+        vendorEmail:            resolvedVendorEmail,
+        licenceDocumentUrl,
+        licenceDocumentPublicId,
       });
     }
 
@@ -125,12 +193,22 @@ const approveApplication = async (req, res) => {
     app.reviewedBy = adminId;
     await app.save();
 
-    // 2. Upgrade user role
+    // 2. If vendorEmail differs from user's current email, update the user's email
+    const vendorEmail = app.vendorEmail;
+    if (vendorEmail && vendorEmail !== user.email) {
+      // Double-check it's still not taken by another account
+      const conflict = await User.findOne({ email: vendorEmail, _id: { $ne: user._id } });
+      if (!conflict) {
+        user.email = vendorEmail;
+      }
+    }
+
+    // 3. Upgrade user role
     user.role         = "vendor";
     user.sellerStatus = "active";
     await user.save();
 
-    // 3. Auto-create a store for the vendor if one doesn't exist
+    // 4. Auto-create a store for the vendor if one doesn't exist
     const existingStore = await Store.findOne({ ownerId: user._id });
     if (!existingStore) {
       // Generate a unique slug from store name
@@ -150,16 +228,18 @@ const approveApplication = async (req, res) => {
       }
 
       await Store.create({
-        ownerId:     user._id,
-        storeName:   app.storeName,
+        ownerId:          user._id,
+        storeName:        app.storeName,
         slug,
-        description: app.storeDescription || "",
-        phone:       app.phone || "",
-        status:      "active",
+        description:      app.storeDescription || "",
+        phone:            app.phone || "",
+        businessCategory: app.category || "other",
+        city:             app.storeLocation || "",
+        status:           "active",
       });
     }
 
-    // 4. Issue a fresh JWT with updated role so the client knows immediately
+    // 5. Issue a fresh JWT with updated role so the client knows immediately
     const newToken = jwt.sign(
       { id: user._id.toString(), role: "vendor", email: user.email, userName: user.userName },
       JWT_SECRET,

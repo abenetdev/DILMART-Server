@@ -97,14 +97,80 @@ async function notifyNewOrder({ vendorId, orderId, orderNumber, amount, customer
   });
 }
 
-// Future stubs (not implemented yet — add body when needed):
-// async function notifyOrderCancelled({ vendorId, orderId, ... }) { ... }
-// async function notifyRefundRequest({ vendorId, orderId, ... }) { ... }
-// async function notifyReturnRequest({ vendorId, orderId, ... }) { ... }
-// async function notifyProductApproved({ vendorId, productId, ... }) { ... }
+// ── Return & Refund notifications ─────────────────────────────────────────
+
+async function notifyReturnSubmitted({ vendorId, returnId, orderId, orderNumber, customerName }) {
+  return createAndEmit({
+    recipientId: vendorId, recipientRole: "vendor",
+    type: "RETURN_REQUEST", title: "New Return Request",
+    message: `${customerName} has requested a return for Order #${orderNumber}.`,
+    relatedEntityType: "return", relatedEntityId: returnId,
+  });
+}
+
+async function notifyReturnApproved({ customerId, returnId, orderId }) {
+  return createAndEmit({
+    recipientId: customerId, recipientRole: "customer",
+    type: "RETURN_APPROVED", title: "Return Request Approved",
+    message: "Your return request has been approved. Please ship the item back.",
+    relatedEntityType: "return", relatedEntityId: returnId,
+  });
+}
+
+async function notifyReturnRejected({ customerId, returnId, reason }) {
+  return createAndEmit({
+    recipientId: customerId, recipientRole: "customer",
+    type: "RETURN_REJECTED", title: "Return Request Rejected",
+    message: `Your return request was rejected. ${reason ? "Reason: " + reason : "You may escalate to DilMart support."}`,
+    relatedEntityType: "return", relatedEntityId: returnId,
+  });
+}
+
+async function notifyReturnEscalated({ adminId, returnId, orderId, orderNumber }) {
+  return createAndEmit({
+    recipientId: adminId, recipientRole: "admin",
+    type: "RETURN_ESCALATED", title: "Return Escalated to Admin",
+    message: `Return for Order #${orderNumber} has been escalated and requires your review.`,
+    relatedEntityType: "return", relatedEntityId: returnId,
+  });
+}
+
+async function notifyRefundProcessed({ customerId, returnId, amount }) {
+  return createAndEmit({
+    recipientId: customerId, recipientRole: "customer",
+    type: "REFUND_PROCESSED", title: "Refund Processed",
+    message: `Your refund of ETB ${amount?.toLocaleString()} has been processed successfully.`,
+    relatedEntityType: "return", relatedEntityId: returnId,
+  });
+}
+
+async function notifyVendorReturnShipped({ vendorId, returnId, trackingNumber }) {
+  return createAndEmit({
+    recipientId: vendorId, recipientRole: "vendor",
+    type: "RETURN_SHIPPED", title: "Customer Shipped Return",
+    message: `A customer has shipped a return item.${trackingNumber ? " Tracking: " + trackingNumber : ""}`,
+    relatedEntityType: "return", relatedEntityId: returnId,
+  });
+}
+
+async function notifyVendorTimeout({ adminId, returnId, orderNumber }) {
+  return createAndEmit({
+    recipientId: adminId, recipientRole: "admin",
+    type: "VENDOR_TIMEOUT", title: "Vendor Response Timeout",
+    message: `Vendor did not respond to return request for Order #${orderNumber}. Auto-escalated.`,
+    relatedEntityType: "return", relatedEntityId: returnId,
+  });
+}
 
 module.exports = {
   initNotificationService,
   createAndEmit,
   notifyNewOrder,
+  notifyReturnSubmitted,
+  notifyReturnApproved,
+  notifyReturnRejected,
+  notifyReturnEscalated,
+  notifyRefundProcessed,
+  notifyVendorReturnShipped,
+  notifyVendorTimeout,
 };

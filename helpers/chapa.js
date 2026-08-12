@@ -42,8 +42,12 @@ async function initializePayment({
   callbackUrl,
   description,
 }) {
-  const secretKey = process.env.CHAPA_SECRET_KEY;
-  const clientBase = process.env.CLIENT_BASE_URL || "http://localhost:5173";
+  const secretKey  = process.env.CHAPA_SECRET_KEY;
+  // In development, always use localhost regardless of CLIENT_BASE_URL
+  const isDev      = process.env.NODE_ENV !== "production";
+  const clientBase = isDev
+    ? (process.env.DEV_CLIENT_BASE_URL || "http://localhost:5173")
+    : (process.env.CLIENT_BASE_URL     || "http://localhost:5173");
 
   if (!secretKey) {
     throw new Error("CHAPA_SECRET_KEY is not set in .env");
@@ -56,8 +60,8 @@ async function initializePayment({
     first_name:   firstName   || "Customer",
     last_name:    lastName    || "",
     tx_ref:       txRef,
-    return_url:   returnUrl   || `${clientBase}/shop/chapa-return`,
-    callback_url: callbackUrl || `${clientBase}/api/shop/order/chapa-webhook`,
+    return_url:   returnUrl   || `${clientBase}/chapa-return`,
+    callback_url: callbackUrl || `${process.env.SERVER_BASE_URL || "http://localhost:5000"}/api/shop/order/chapa-webhook`,
     description:  description || "Order payment",
   };
 

@@ -10,7 +10,17 @@ const SellerApplicationSchema = new mongoose.Schema(
     },
     storeName:        { type: String, required: true, trim: true },
     storeDescription: { type: String, default: "" },
+    storeLocation:    { type: String, default: "" },   // physical location
+    category:         { type: String, default: "other" }, // business category
     phone:            { type: String, default: "" },
+
+    // Vendor email — may differ from the user's account email
+    vendorEmail:      { type: String, default: "" },
+
+    // Business licence / registration document (uploaded to Cloudinary)
+    licenceDocumentUrl:      { type: String, default: "" },
+    licenceDocumentPublicId: { type: String, default: "" },
+
     status: {
       type: String,
       enum: ["pending", "approved", "rejected"],
