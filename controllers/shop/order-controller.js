@@ -3,9 +3,38 @@ const { initializePayment, verifyPayment, verifyWebhookSignature } = require("..
 const Order   = require("../../models/Order");
 const Cart    = require("../../models/Cart");
 const Product = require("../../models/Product");
+const Store   = require("../../models/Store");
 const { creditOrderEarnings } = require("../vendor/wallet-controller");
+const { calculateCommission }  = require("../../helpers/commissionHelper");
 const { notifyNewOrder } = require("../../services/notificationService");
 const { validateTransition, applyTransition } = require("../../helpers/orderStateMachine");
+
+// ── ID generators ─────────────────────────────────────────────────────────
+
+// Generates a collision-resistant 5-digit number using time + random
+function generateOrderSeq() {
+  const timePart   = Date.now() % 90000;       // last 5 significant digits of ms
+  const randomPart = Math.floor(Math.random() * 1000);
+  return String(10000 + ((timePart + randomPart) % 90000));
+}
+
+async function generateParentOrderId() {
+  let id, exists = true;
+  while (exists) {
+    id = `DM-${generateOrderSeq()}`;
+    exists = await Order.exists({ parentOrderId: id });
+  }
+  return id;
+}
+
+async function generateVendorOrderId() {
+  let id, exists = true;
+  while (exists) {
+    id = `ORD-${generateOrderSeq()}`;
+    exists = await Order.exists({ vendorOrderId: id });
+  }
+  return id;
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -87,11 +116,23 @@ async function confirmPaidOrders(orders, payerReference) {
       await product.save();
     }
 
-    await order.save();
-
     const vendorTotal = order.cartItems.reduce((sum, item) => sum + lineTotal(item), 0);
+
+    // ── Lock commission into the Order at payment time ────────────────────
+    // This rate is frozen forever — admin changing it later does NOT affect
+    // this order's stored commissionRate/commissionAmount/vendorAmount.
     if (order.vendorId && vendorTotal > 0) {
-      await creditOrderEarnings(order.vendorId.toString(), vendorTotal, order._id.toString());
+      const breakdown = await calculateCommission(vendorTotal);
+      order.commissionRate   = breakdown.commissionRate;   // percentage, e.g. 10
+      order.commissionAmount = breakdown.commissionAmount; // ETB
+      order.vendorAmount     = breakdown.vendorAmount;     // ETB
+
+      await order.save();
+
+      // Credit vendor wallet using the same pre-calculated breakdown
+      await creditOrderEarnings(order.vendorId.toString(), vendorTotal, order._id.toString(), breakdown);
+    } else {
+      await order.save();
     }
 
     // ── Fire vendor notification (non-blocking) ──────────────────────────
@@ -173,15 +214,21 @@ const createOrder = async (req, res) => {
     const customerName =
       `${customerFirstName || ""} ${customerLastName || ""}`.trim() || "Customer";
 
+    // Generate one parent order ID shared by all sub-orders from this checkout
+    const parentOrderId = await generateParentOrderId();
+
     const createdOrders = [];
 
     for (const [vendorId, items] of vendorGroups.entries()) {
       const vendorTotal = items.reduce((sum, item) => sum + lineTotal(item), 0);
+      const vendorOrderId = await generateVendorOrderId();
 
       const order = new Order({
         userId,
         vendorId,
         orderGroupId,
+        parentOrderId,
+        vendorOrderId,
         cartId,
         cartItems: items,
         addressInfo,
@@ -347,11 +394,84 @@ const chapaWebhook = async (req, res) => {
 };
 
 // ── GET /api/shop/order/list/:userId ──────────────────────────────────────
+// Returns orders grouped by orderGroupId so the customer sees one "checkout"
+// per purchase, even when multiple vendors are involved.
 const getAllOrdersByUser = async (req, res) => {
   try {
     const { userId } = req.params;
     const orders = await Order.find({ userId }).sort({ orderDate: -1 });
-    res.status(200).json({ success: true, data: orders });
+
+    // Group sub-orders by orderGroupId into parent "checkout" objects.
+    // If an order has no orderGroupId (legacy), treat its own _id as the group key.
+    const groupMap = new Map();
+
+    for (const order of orders) {
+      const groupKey = order.orderGroupId
+        ? order.orderGroupId.toString()
+        : order._id.toString();
+
+      if (!groupMap.has(groupKey)) {
+        groupMap.set(groupKey, {
+          orderGroupId:  groupKey,
+          parentOrderId: order.parentOrderId || null,
+          // Use the oldest sub-order's _id as the canonical "orderId" for detail lookups
+          _id:           order._id,
+          orderDate:     order.orderDate,
+          addressInfo:   order.addressInfo,
+          paymentMethod: order.paymentMethod,
+          paymentStatus: order.paymentStatus,
+          paymentId:     order.paymentId,
+          customerName:  order.customerName,
+          totalAmount:   0,
+          subOrders:     [],
+        });
+      }
+
+      const group = groupMap.get(groupKey);
+      group.totalAmount += order.totalAmount;
+      group.subOrders.push({
+        _id:            order._id,
+        vendorId:       order.vendorId,
+        vendorOrderId:  order.vendorOrderId || null,
+        orderStatus:    order.orderStatus,
+        totalAmount:    order.totalAmount,
+        cartItems:      order.cartItems,
+        shippingInfo:   order.shippingInfo,
+        deliveryConfirmedByCustomer: order.deliveryConfirmedByCustomer,
+        escrowReleased: order.escrowReleased,
+        createdAt:      order.createdAt,
+      });
+
+      // Bubble up: if any sub-order is newer, update the group date
+      if (order.orderDate > group.orderDate) {
+        group.orderDate = order.orderDate;
+      }
+    }
+
+    // Derive an overall status for the group (worst-case bubble up)
+    const statusPriority = {
+      pending: 0, confirmed: 1, processing: 2,
+      shipped: 3, delivered: 4, cancelled: 5,
+    };
+
+    const groups = Array.from(groupMap.values()).map((group) => {
+      // Overall status = the "least advanced" non-cancelled status
+      const nonCancelled = group.subOrders.filter((s) => s.orderStatus !== "cancelled");
+      if (nonCancelled.length === 0) {
+        group.orderStatus = "cancelled";
+      } else {
+        const minStatus = nonCancelled.reduce((min, s) =>
+          statusPriority[s.orderStatus] < statusPriority[min]
+            ? s.orderStatus
+            : min,
+          nonCancelled[0].orderStatus
+        );
+        group.orderStatus = minStatus;
+      }
+      return group;
+    });
+
+    res.status(200).json({ success: true, data: groups });
   } catch (e) {
     console.error(e);
     res.status(500).json({ success: false, message: "Some error occurred" });
@@ -359,16 +479,99 @@ const getAllOrdersByUser = async (req, res) => {
 };
 
 // ── GET /api/shop/order/details/:id ───────────────────────────────────────
+// :id can be an Order _id OR an orderGroupId.
+// Always returns all sub-orders for the group so the customer sees everything.
 const getOrderDetails = async (req, res) => {
   try {
     const { id } = req.params;
-    const order = await Order.findById(id);
 
-    if (!order) {
+    // Try to find by orderGroupId first (the id passed from grouped list view)
+    let subOrders = await Order.find({ orderGroupId: id }).sort({ createdAt: 1 });
+
+    // If nothing found, try as a single order _id (legacy / single-vendor checkout)
+    if (!subOrders.length) {
+      const single = await Order.findById(id);
+      if (!single) {
+        return res.status(404).json({ success: false, message: "Order not found" });
+      }
+      // If this order belongs to a group, return the full group
+      if (single.orderGroupId) {
+        subOrders = await Order.find({ orderGroupId: single.orderGroupId }).sort({ createdAt: 1 });
+      } else {
+        subOrders = [single];
+      }
+    }
+
+    if (!subOrders.length) {
       return res.status(404).json({ success: false, message: "Order not found" });
     }
 
-    res.status(200).json({ success: true, data: order });
+    const first = subOrders[0];
+    const groupKey = first.orderGroupId
+      ? first.orderGroupId.toString()
+      : first._id.toString();
+
+    const totalAmount = subOrders.reduce((sum, o) => sum + o.totalAmount, 0);
+    const allItems    = subOrders.flatMap((o) => o.cartItems);
+
+    // Fetch store names for all vendor IDs in this group
+    const vendorIds = subOrders.map((o) => o.vendorId).filter(Boolean);
+    const stores    = await Store.find({ ownerId: { $in: vendorIds } })
+      .select("ownerId storeName slug logo")
+      .lean();
+    const storeMap  = {};
+    stores.forEach((s) => { storeMap[s.ownerId.toString()] = s; });
+
+    const statusPriority = {
+      pending: 0, confirmed: 1, processing: 2,
+      shipped: 3, delivered: 4, cancelled: 5,
+    };
+    const nonCancelled = subOrders.filter((s) => s.orderStatus !== "cancelled");
+    const overallStatus = nonCancelled.length === 0
+      ? "cancelled"
+      : nonCancelled.reduce((min, s) =>
+          statusPriority[s.orderStatus] < statusPriority[min]
+            ? s.orderStatus
+            : min,
+          nonCancelled[0].orderStatus
+        );
+
+    const grouped = {
+      _id:          groupKey,
+      orderGroupId: groupKey,
+      parentOrderId: first.parentOrderId || null,
+      orderDate:    first.orderDate,
+      addressInfo:  first.addressInfo,
+      paymentMethod: first.paymentMethod,
+      paymentStatus: first.paymentStatus,
+      paymentId:    first.paymentId,
+      customerName: first.customerName,
+      totalAmount,
+      orderStatus:  overallStatus,
+      cartItems:    allItems,         // flat list for legacy detail view
+      subOrders:    subOrders.map((o) => {
+        const store = storeMap[o.vendorId?.toString()] || null;
+        return {
+          _id:          o._id,
+          vendorId:     o.vendorId,
+          vendorOrderId: o.vendorOrderId || null,
+          storeName:    store?.storeName || null,
+          storeSlug:    store?.slug      || null,
+          storeLogo:    store?.logo      || null,
+          orderStatus:  o.orderStatus,
+          totalAmount:  o.totalAmount,
+          cartItems:    o.cartItems,
+          shippingInfo: o.shippingInfo,
+          deliveryConfirmedByCustomer: o.deliveryConfirmedByCustomer,
+          deliveryConfirmedAt:  o.deliveryConfirmedAt,
+          escrowReleased:       o.escrowReleased,
+          statusHistory:        o.statusHistory,
+          createdAt:    o.createdAt,
+        };
+      }),
+    };
+
+    res.status(200).json({ success: true, data: grouped });
   } catch (e) {
     console.error(e);
     res.status(500).json({ success: false, message: "Some error occurred" });

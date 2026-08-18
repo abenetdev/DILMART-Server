@@ -65,7 +65,7 @@ const addProduct = async (req, res) => {
       return res.status(401).json({ success: false, message: "Unauthorized vendor" });
     }
 
-    const { name, description, price, salePrice, stock, category, brand, images, video, status, superDeal } = req.body;
+    const { name, description, price, salePrice, stock, category, brand, images, video, status, superDeal, condition, hasWarranty, warrantyPeriod, warrantyDetails, hasSize, sizes } = req.body;
 
     if (!name || !description || price === undefined || stock === undefined || !category) {
       return res.status(400).json({
@@ -87,6 +87,12 @@ const addProduct = async (req, res) => {
       video:      video  || "",
       status:     status || "active",
       superDeal:  superDeal || { isActive: false, dealPrice: 0, dealTitle: "", expiresAt: null },
+      condition:       condition        || "new",
+      hasWarranty:     hasWarranty      ?? false,
+      warrantyPeriod:  warrantyPeriod   || "",
+      warrantyDetails: warrantyDetails  || "",
+      hasSize:    hasSize ?? false,
+      sizes:      Array.isArray(sizes) ? sizes : [],
       // keep legacy fields in sync
       title:      name,
       totalStock: Number(stock),
@@ -139,7 +145,7 @@ const editProduct = async (req, res) => {
     }
 
     const { id }   = req.params;
-    const { name, description, price, salePrice, stock, category, brand, images, video, status, superDeal } = req.body;
+    const { name, description, price, salePrice, stock, category, brand, images, video, status, superDeal, condition, hasWarranty, warrantyPeriod, warrantyDetails, hasSize, sizes } = req.body;
 
     const product = await Product.findOne({ _id: id, ...vendorProductFilter(vendorId) });
     if (!product) {
@@ -157,6 +163,12 @@ const editProduct = async (req, res) => {
     if (video       !== undefined) product.video       = video;
     if (status      !== undefined) product.status      = status;
     if (superDeal   !== undefined) product.superDeal   = superDeal;
+    if (condition        !== undefined) product.condition        = condition;
+    if (hasWarranty      !== undefined) product.hasWarranty      = hasWarranty;
+    if (warrantyPeriod   !== undefined) product.warrantyPeriod   = warrantyPeriod;
+    if (warrantyDetails  !== undefined) product.warrantyDetails  = warrantyDetails;
+    if (hasSize !== undefined) product.hasSize = hasSize;
+    if (sizes   !== undefined) product.sizes   = Array.isArray(sizes) ? sizes : [];
 
     // keep legacy fields in sync
     product.title      = product.name;

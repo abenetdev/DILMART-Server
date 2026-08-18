@@ -35,6 +35,23 @@ const OrderSchema = new mongoose.Schema(
       index: true,
     },
 
+    // ── Human-readable order identifiers ──────────────────────────────────
+    // Parent order number — same across all sub-orders from the same checkout
+    // Format: DM-XXXXX  (e.g. DM-10025)
+    parentOrderId: {
+      type:  String,
+      index: true,
+      sparse: true,
+    },
+
+    // Per-vendor order number — unique per sub-order
+    // Format: ORD-XXXXX  (e.g. ORD-38271)
+    vendorOrderId: {
+      type:  String,
+      index: true,
+      sparse: true,
+    },
+
     // Cart reference
     cartId: String,
 
@@ -114,6 +131,13 @@ const OrderSchema = new mongoose.Schema(
     // Payment IDs
     paymentId: String,
     payerId:   String,
+
+    // ── Commission snapshot (locked at time of payment) ───────────────────
+    // These values are written once when the order is paid and NEVER
+    // recalculated from the current global commission rate.
+    commissionRate:   { type: Number }, // percentage, e.g. 10 (means 10%)
+    commissionAmount: { type: Number }, // ETB deducted as platform fee
+    vendorAmount:     { type: Number }, // ETB credited to vendor after commission
 
     // Customer name (for easy display)
     customerName: String,

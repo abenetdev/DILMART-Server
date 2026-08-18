@@ -15,10 +15,12 @@ function mapOrderRow(order, storeNameMap) {
   const vid = order.vendorId?._id?.toString() || order.vendorId?.toString();
   return {
     ...order,
-    orderId: "ORD-" + order._id.toString().slice(-8).toUpperCase(),
-    customerName: order.customerName || order.userId?.userName || "Guest",
+    orderId:       order.vendorOrderId || ("ORD-" + order._id.toString().slice(-8).toUpperCase()),
+    parentOrderId: order.parentOrderId || null,
+    vendorOrderId: order.vendorOrderId || null,
+    customerName:  order.customerName || order.userId?.userName || "Guest",
     customerEmail: order.userId?.email || "",
-    vendorName: storeNameMap[vid] || order.vendorId?.userName || "—",
+    vendorName:    storeNameMap[vid] || order.vendorId?.userName || "—",
   };
 }
 
@@ -57,9 +59,9 @@ const getAllOrdersOfAllUsers = async (req, res) => {
       query.escrowRejected = { $ne: true };
     }
 
-    // NOTE: orderId shown in UI is the last 8 chars of _id (e.g. "A1B2C3D4").
-    // MongoDB cannot regex-match ObjectId fields, so all text search is handled
-    // in-memory after fetching. We only apply status/payment/escrow filters in DB.
+    // NOTE: orderId shown in UI is vendorOrderId or last-8 of _id.
+    // parentOrderId and vendorOrderId are stored strings — can be searched directly.
+    // MongoDB cannot regex-match ObjectId fields, so _id search is handled in-memory.
 
     const orders = await Order.find(query)
       .populate("userId", "userName email")
@@ -67,21 +69,24 @@ const getAllOrdersOfAllUsers = async (req, res) => {
       .sort({ orderDate: -1 })
       .lean();
 
-    const searchUpper = search?.trim().toUpperCase() || "";
-    const finalOrders = searchUpper
+    const searchTerm = search?.trim() || "";
+    const finalOrders = searchTerm
       ? orders.filter((o) => {
-          // shortId with ORD- prefix, e.g. "ORD-A1B2C3D4"
-          const shortId      = "ORD-" + o._id.toString().slice(-8).toUpperCase();
-          const fullId       = o._id.toString().toLowerCase();
-          const customerName = (o.customerName || o.userId?.userName || "").toLowerCase();
-          const customerEmail = (o.userId?.email || "").toLowerCase();
-          const paymentId    = (o.paymentId || "").toLowerCase();
-          const s            = searchUpper.toLowerCase();
+          const s               = searchTerm.toLowerCase();
+          const shortId         = "ORD-" + o._id.toString().slice(-8).toUpperCase();
+          const fullId          = o._id.toString().toLowerCase();
+          const parentOrderId   = (o.parentOrderId || "").toLowerCase();
+          const vendorOrderId   = (o.vendorOrderId  || "").toLowerCase();
+          const customerName    = (o.customerName   || o.userId?.userName || "").toLowerCase();
+          const customerEmail   = (o.userId?.email  || "").toLowerCase();
+          const paymentId       = (o.paymentId      || "").toLowerCase();
           return (
-            shortId.toLowerCase().includes(s)  ||  // "ORD-A1B2C3D4" or partial
-            fullId.includes(s)                 ||  // partial or full ObjectId
-            customerName.includes(s)           ||
-            customerEmail.includes(s)          ||
+            shortId.toLowerCase().includes(s) ||
+            fullId.includes(s)                ||
+            parentOrderId.includes(s)         ||
+            vendorOrderId.includes(s)         ||
+            customerName.includes(s)          ||
+            customerEmail.includes(s)         ||
             paymentId.includes(s)
           );
         })
@@ -110,6 +115,7 @@ const getOrderDetailsForAdmin = async (req, res) => {
   try {
     const { id } = req.params;
 
+    // Try to find the order by _id (vendor sub-order)
     const order = await Order.findById(id)
       .populate("userId", "userName email")
       .populate("vendorId", "userName email")
@@ -120,13 +126,33 @@ const getOrderDetailsForAdmin = async (req, res) => {
     }
 
     const vid = order.vendorId?._id || order.vendorId;
-    const storeNameMap = vid
-      ? await getStoreNameMap([vid])
-      : {};
+    const storeNameMap = vid ? await getStoreNameMap([vid]) : {};
+    const mapped = mapOrderRow(order, storeNameMap);
+
+    // If this sub-order belongs to a multi-vendor checkout, fetch siblings
+    let siblingOrders = [];
+    if (order.orderGroupId) {
+      const siblings = await Order.find({
+        orderGroupId: order.orderGroupId,
+        _id: { $ne: order._id },
+      })
+        .populate("vendorId", "userName email")
+        .lean();
+
+      if (siblings.length > 0) {
+        const siblingVendorIds = siblings.map((s) => s.vendorId?._id || s.vendorId).filter(Boolean);
+        const siblingStoreMap  = await getStoreNameMap(siblingVendorIds);
+        siblingOrders = siblings.map((s) => mapOrderRow(s, siblingStoreMap));
+      }
+    }
 
     res.status(200).json({
       success: true,
-      data: mapOrderRow(order, storeNameMap),
+      data: {
+        ...mapped,
+        // Sibling sub-orders from the same checkout (empty if single-vendor)
+        siblingOrders,
+      },
     });
   } catch (e) {
     console.error("getOrderDetailsForAdmin:", e);

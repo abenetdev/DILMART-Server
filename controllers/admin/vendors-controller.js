@@ -85,6 +85,7 @@ function mapVendorRow(vendor, stats) {
     _id: id,
     userName: vendor.userName,
     email: vendor.email,
+    phone: vendor.phone || "",
     role: vendor.role,
     accountStatus: vendor.accountStatus || "active",
     joinedAt: vendor.createdAt,
@@ -375,7 +376,7 @@ const registerVendor = async (req, res) => {
     const {
       userName, email, password,
       storeName, businessCategory = "other",
-      city = "", description = "",
+      city = "", description = "", phone = "",
     } = req.body;
 
     if (!userName?.trim() || !email?.trim() || !password || !storeName?.trim()) {
@@ -406,10 +407,11 @@ const registerVendor = async (req, res) => {
       userName:        userName.trim(),
       email:           email.trim().toLowerCase(),
       password:        hashedPw,
+      phone:           phone.trim(),
       role:            "vendor",
       sellerStatus:    "active",
-      isEmailVerified: true,          // admin-created accounts skip email verification
-      mustChangePassword: true,       // force them to change on first login
+      isEmailVerified: true,
+      mustChangePassword: true,
     });
     await newUser.save();
 

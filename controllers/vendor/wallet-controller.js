@@ -4,9 +4,10 @@ const {
   WithdrawalRequest,
   PayoutSettings,
 } = require("../../models/VendorWallet");
+const { calculateCommission, getCommissionRate } = require("../../helpers/commissionHelper");
 
-const COMMISSION_RATE = 0.10; // 10% platform fee
-const MIN_WITHDRAWAL  = 100;  // ETB 100 minimum
+// COMMISSION_RATE constant removed — rate is now read from PlatformSettings
+const MIN_WITHDRAWAL = 100; // ETB 100 minimum
 
 // ── Helper ─────────────────────────────────────────────────────────────────
 async function getOrCreateWallet(vendorId) {
@@ -157,12 +158,24 @@ const getEarningsBreakdown = async (req, res) => {
     ]);
 
     const grossSales   = salesAgg[0]?.grossSales || 0;
-    const platformFees = grossSales * COMMISSION_RATE;
-    const netEarnings  = grossSales - platformFees;
+
+    // Use the current global commission rate for display purposes.
+    // Note: actual per-transaction commission is stored on each WalletTransaction,
+    // so this is only used for the summary display.
+    const currentRate  = await getCommissionRate(); // decimal, e.g. 0.10
+    const platformFees = parseFloat((grossSales * currentRate).toFixed(2));
+    const netEarnings  = parseFloat((grossSales - platformFees).toFixed(2));
 
     res.status(200).json({
       success: true,
-      data: { grossSales, platformFees, netEarnings, commissionRate: COMMISSION_RATE * 100, totalOrders: wallet.totalOrders, wallet },
+      data: {
+        grossSales,
+        platformFees,
+        netEarnings,
+        commissionRate: currentRate * 100, // send as percentage for display
+        totalOrders: wallet.totalOrders,
+        wallet,
+      },
     });
   } catch (e) {
     console.error("getEarningsBreakdown:", e);
@@ -227,24 +240,40 @@ const updatePayoutSettings = async (req, res) => {
 };
 
 // ── INTERNAL: credit vendor when order is paid ────────────────────────────
-const creditOrderEarnings = async (vendorId, orderAmount, orderId) => {
+// commissionData is pre-calculated by commissionHelper.calculateCommission()
+// so the rate is locked at the time of payment, not re-read later.
+const creditOrderEarnings = async (vendorId, orderAmount, orderId, commissionData) => {
   try {
-    const wallet      = await getOrCreateWallet(vendorId);
-    const commission  = parseFloat((orderAmount * COMMISSION_RATE).toFixed(2));
-    const vendorShare = parseFloat((orderAmount - commission).toFixed(2));
+    // If commissionData was not pre-calculated (legacy call), calculate now.
+    // This path should not be hit after migration.
+    const breakdown = commissionData || (await calculateCommission(orderAmount));
+
+    const { commissionRate, commissionAmount, vendorAmount } = breakdown;
+
+    const wallet = await getOrCreateWallet(vendorId);
 
     wallet.totalRevenue   += orderAmount;
-    wallet.pendingBalance += vendorShare;
+    wallet.pendingBalance += vendorAmount;
     wallet.totalOrders    += 1;
     await wallet.save();
 
     await WalletTransaction.create({
-      walletId: wallet._id, vendorId, type: "SALE", amount: vendorShare, status: "PENDING",
-      description: `Order sale (${COMMISSION_RATE * 100}% commission deducted)`, reference: orderId,
+      walletId:    wallet._id,
+      vendorId,
+      type:        "SALE",
+      amount:      vendorAmount,
+      status:      "PENDING",
+      description: `Order sale (${commissionRate}% commission deducted)`,
+      reference:   orderId,
     });
     await WalletTransaction.create({
-      walletId: wallet._id, vendorId, type: "COMMISSION", amount: -commission, status: "COMPLETED",
-      description: `Platform commission (${COMMISSION_RATE * 100}%)`, reference: orderId,
+      walletId:    wallet._id,
+      vendorId,
+      type:        "COMMISSION",
+      amount:      -commissionAmount,
+      status:      "COMPLETED",
+      description: `Platform commission (${commissionRate}%)`,
+      reference:   orderId,
     });
 
     return { success: true };

@@ -16,7 +16,7 @@ const getProfile = async (req, res) => {
 // ── PUT /api/vendor/profile ────────────────────────────────────────────────
 const updateProfile = async (req, res) => {
   try {
-    const { userName, email } = req.body;
+    const { userName, email, phone } = req.body;
     const errors = {};
 
     if (!userName?.trim()) errors.userName = "Username is required";
@@ -51,7 +51,11 @@ const updateProfile = async (req, res) => {
 
     const user = await User.findByIdAndUpdate(
       req.user.id,
-      { userName: userName.trim(), email: email.trim().toLowerCase() },
+      {
+        userName: userName.trim(),
+        email:    email.trim().toLowerCase(),
+        phone:    (phone || "").trim(),
+      },
       { new: true, runValidators: true }
     ).select("-password");
 

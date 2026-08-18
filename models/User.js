@@ -20,6 +20,8 @@ const UserSchema = new mongoose.Schema({
 
   mustChangePassword: { type: Boolean, default: false },
 
+  phone: { type: String, default: "" },
+
   tokenVersion: { type: Number, default: 0 },
 
   sellerStatus: {

@@ -84,6 +84,37 @@ const ProductSchema = new mongoose.Schema(
       expiresAt:  { type: Date, default: null },
     },
 
+    // ── Product Condition ──────────────────────────────────────────────────
+    condition: {
+      type:    String,
+      enum:    ["new", "used"],
+      default: "new",
+    },
+
+    // ── Warranty ───────────────────────────────────────────────────────────
+    hasWarranty: {
+      type:    Boolean,
+      default: false,
+    },
+    warrantyPeriod: {
+      type:    String,
+      default: "",
+    },
+    warrantyDetails: {
+      type:    String,
+      default: "",
+    },
+
+    // ── Size ───────────────────────────────────────────────────────────────
+    hasSize: {
+      type:    Boolean,
+      default: false,
+    },
+    sizes: {
+      type:    [String],
+      default: [],
+    },
+
     // ── Admin Moderation ──────────────────────────────────────────────────
     // "published" = active & visible, "unpublished" = hidden by admin, "deleted" = soft-deleted
     adminStatus: {
