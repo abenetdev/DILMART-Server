@@ -63,14 +63,33 @@ const getWithdrawals = async (req, res) => {
     const vendorId = req.user.id;
     const { status } = req.query;
 
+    // Pagination — page is 1-indexed, limit defaults to 20
+    const page  = Math.max(1, parseInt(req.query.page,  10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const skip  = (page - 1) * limit;
+
     const query = { vendorId };
     if (status) query.status = status.toUpperCase();
 
-    const withdrawals = await WithdrawalRequest.find(query)
-      .sort({ requestedAt: -1 })
-      .lean();
+    const [totalCount, withdrawals] = await Promise.all([
+      WithdrawalRequest.countDocuments(query),
+      WithdrawalRequest.find(query)
+        .sort({ requestedAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
 
-    res.status(200).json({ success: true, data: withdrawals });
+    const hasNextPage = skip + withdrawals.length < totalCount;
+
+    res.status(200).json({
+      success: true,
+      data: withdrawals,
+      totalCount,
+      page,
+      limit,
+      hasNextPage,
+    });
   } catch (e) {
     console.error("getWithdrawals:", e);
     res.status(500).json({ success: false, message: "Server error" });

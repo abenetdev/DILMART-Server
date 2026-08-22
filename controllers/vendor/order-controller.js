@@ -17,10 +17,26 @@ const getAllOrdersOfAllUsers = async (req, res) => {
 
     const { status, search, startDate, endDate } = req.query;
 
+    // Pagination — page is 1-indexed, limit defaults to 20
+    const page  = Math.max(1, parseInt(req.query.page,  10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const skip  = (page - 1) * limit;
+
     const andConditions = [vendorOrderFilter(vendorId)];
 
     if (status && status !== "all") {
       andConditions.push({ orderStatus: status });
+    }
+
+    if (search) {
+      const s = search.trim();
+      andConditions.push({
+        $or: [
+          { vendorOrderId: { $regex: s, $options: "i" } },
+          { parentOrderId: { $regex: s, $options: "i" } },
+          { customerName:  { $regex: s, $options: "i" } },
+        ],
+      });
     }
 
     if (startDate && endDate) {
@@ -31,17 +47,33 @@ const getAllOrdersOfAllUsers = async (req, res) => {
 
     const query = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
 
-    const orders = await Order.find(query)
-      .populate("userId", "userName email")
-      .sort({ orderDate: -1 })
-      .lean();
+    // Run count + page fetch in parallel — single round-trip cost
+    const [totalCount, orders] = await Promise.all([
+      Order.countDocuments(query),
+      Order.find(query)
+        .populate("userId", "userName email")
+        .sort({ orderDate: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
+
+    const hasNextPage = skip + orders.length < totalCount;
 
     const mapped = orders.map((o) => ({
       ...o,
       customerName: o.customerName || o.userId?.userName || "Guest",
     }));
 
-    res.status(200).json({ success: true, data: mapped, count: mapped.length });
+    res.status(200).json({
+      success: true,
+      data: mapped,
+      count: mapped.length,
+      totalCount,
+      page,
+      limit,
+      hasNextPage,
+    });
   } catch (e) {
     console.error("getAllOrdersOfAllUsers:", e);
     res.status(500).json({ success: false, message: "Server error", error: e.message });

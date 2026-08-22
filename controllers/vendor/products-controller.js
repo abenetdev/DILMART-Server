@@ -108,7 +108,7 @@ const addProduct = async (req, res) => {
   }
 };
 
-// ── Fetch All Products for This Vendor ────────────────────────────────────
+// ── Fetch All Products for This Vendor (paginated) ────────────────────────
 const fetchAllProducts = async (req, res) => {
   try {
     const vendorId = getUserId(req);
@@ -118,17 +118,32 @@ const fetchAllProducts = async (req, res) => {
 
     const { status, category, search } = req.query;
 
+    // Pagination — page is 1-indexed, limit defaults to 20
+    const page  = Math.max(1, parseInt(req.query.page,  10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const skip  = (page - 1) * limit;
+
     const query = { ...vendorProductFilter(vendorId) };
     if (status && status !== "all") query.status = status;
     if (category && category !== "all") query.category = category;
     if (search) query.$text = { $search: search };
 
-    const products = await Product.find(query).sort({ createdAt: -1 }).lean();
+    // Run count and page fetch in parallel — single round-trip cost
+    const [totalCount, products] = await Promise.all([
+      Product.countDocuments(query),
+      Product.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+    ]);
+
+    const hasNextPage = skip + products.length < totalCount;
 
     res.status(200).json({
       success: true,
       data: products.map(normalizeVendorProduct),
       count: products.length,
+      totalCount,
+      page,
+      limit,
+      hasNextPage,
     });
   } catch (e) {
     console.log(e);
