@@ -44,6 +44,13 @@ const UserSchema = new mongoose.Schema({
     default: "local",
   },
 
+  // ── Password reset OTP (separate from email-verification OTP) ─────────
+  // Uses distinct fields so an in-flight email-verification OTP is never
+  // accidentally consumed by a password reset (and vice versa).
+  pwResetOtp:          { type: String,  default: null },
+  pwResetOtpExpiresAt: { type: Date,    default: null },
+  pwResetOtpUsed:      { type: Boolean, default: false },
+
 }, { timestamps: true });
 
 module.exports = mongoose.model("User", UserSchema);

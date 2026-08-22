@@ -1,7 +1,7 @@
 const bcrypt = require("bcryptjs");
 const jwt    = require("jsonwebtoken");
 const User   = require("../../models/User");
-const { sendOtpEmail } = require("../../helpers/emailService");
+const { sendOtpEmail, sendPasswordResetEmail } = require("../../helpers/emailService");
 
 const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -341,9 +341,135 @@ const changePassword = async (req, res) => {
   }
 };
 
+// ── POST /api/auth/forgot-password ────────────────────────────────────────
+// Sends a password-reset OTP to the given email.
+// Response is ALWAYS success=true to prevent account enumeration.
+const forgotPassword = async (req, res) => {
+  const { email } = req.body;
+
+  if (!email || typeof email !== "string") {
+    return res.status(400).json({ success: false, message: "Email is required" });
+  }
+
+  try {
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
+
+    // We respond with success regardless of whether the account exists —
+    // this prevents leaking whether an email is registered (enumeration defence).
+    if (!user || user.accountStatus === "deleted") {
+      return res.status(200).json({
+        success: true,
+        message: "If an account with that email exists, a reset code has been sent.",
+      });
+    }
+
+    // Google-only accounts have no password — cannot reset via email OTP.
+    if (user.authProvider === "google" && !user.password) {
+      // Still return the same generic message to avoid enumeration.
+      return res.status(200).json({
+        success: true,
+        message: "If an account with that email exists, a reset code has been sent.",
+      });
+    }
+
+    const otp = generateOtp();
+    user.pwResetOtp          = otp;
+    user.pwResetOtpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+    user.pwResetOtpUsed      = false;
+    await user.save();
+
+    try {
+      await sendPasswordResetEmail(email.trim(), otp, user.userName);
+    } catch (emailErr) {
+      console.error("Password reset email failed:", emailErr);
+      return res.status(500).json({
+        success: false,
+        message: "Could not send reset code. Please try again.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "If an account with that email exists, a reset code has been sent.",
+    });
+  } catch (e) {
+    console.error("forgotPassword:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// ── POST /api/auth/reset-password ─────────────────────────────────────────
+// Step 1 (verifyOnly=true)  — validate the OTP, return a short-lived token
+// Step 2 (verifyOnly=false) — validate OTP again + update password
+const resetPassword = async (req, res) => {
+  const { email, otp, newPassword, verifyOnly = false } = req.body;
+
+  if (!email || !otp) {
+    return res.status(400).json({ success: false, message: "Email and OTP are required" });
+  }
+
+  try {
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
+
+    // Generic message to prevent enumeration
+    if (!user) {
+      return res.status(400).json({ success: false, message: "Invalid or expired reset code" });
+    }
+
+    if (!user.pwResetOtp || !user.pwResetOtpExpiresAt) {
+      return res.status(400).json({ success: false, message: "No password reset was requested. Please start over." });
+    }
+    if (user.pwResetOtpUsed) {
+      return res.status(400).json({ success: false, message: "This reset code has already been used. Please request a new one." });
+    }
+    if (new Date() > user.pwResetOtpExpiresAt) {
+      return res.status(400).json({ success: false, message: "Reset code has expired. Please request a new one." });
+    }
+    if (user.pwResetOtp !== otp.trim()) {
+      return res.status(400).json({ success: false, message: "Incorrect code. Please try again." });
+    }
+
+    // ── OTP is valid ──────────────────────────────────────────────────────
+
+    if (verifyOnly) {
+      // Just confirm the OTP is correct — frontend advances to password step.
+      // Do NOT mark as used yet; the actual reset still needs to happen.
+      return res.status(200).json({
+        success: true,
+        message: "Code verified. You may now set a new password.",
+      });
+    }
+
+    // ── Full reset ────────────────────────────────────────────────────────
+    if (!newPassword || newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "New password must be at least 6 characters",
+      });
+    }
+
+    user.password            = await bcrypt.hash(newPassword, 12);
+    user.pwResetOtp          = null;
+    user.pwResetOtpExpiresAt = null;
+    user.pwResetOtpUsed      = true;
+    // Increment tokenVersion to invalidate all existing sessions for this user
+    user.tokenVersion        = (user.tokenVersion || 0) + 1;
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Password reset successfully. Please sign in with your new password.",
+    });
+  } catch (e) {
+    console.error("resetPassword:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
 module.exports = {
   registerUser, verifyOtp, resendOtp,
   loginUser, logoutUser,
   authMiddleware, adminMiddleware,
   updateProfile, changePassword,
+  forgotPassword, resetPassword,
 };
