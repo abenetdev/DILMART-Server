@@ -24,7 +24,7 @@ const listAllReturns = async (req, res) => {
     const skip  = (parseInt(page) - 1) * parseInt(limit);
     const total = await ReturnRequest.countDocuments(query);
     let requests = await ReturnRequest.find(query)
-      .populate("orderId",    "cartItems totalAmount orderDate customerName")
+      .populate("orderId",    "cartItems totalAmount orderDate customerName vendorOrderId parentOrderId orderGroupId")
       .populate("customerId", "userName email")
       .populate("vendorId",   "userName email")
       .sort({ createdAt: -1 })
@@ -40,6 +40,34 @@ const listAllReturns = async (req, res) => {
         r.customerId?.email?.toLowerCase().includes(s)
       );
     }
+
+    // Determine which orderGroupIds have more than one sub-order (multi-vendor checkout)
+    const Order    = require("../../models/Order");
+    const mongoose = require("mongoose");
+    const rawGroupIds = requests
+      .map((r) => r.orderId?.orderGroupId?.toString())
+      .filter(Boolean);
+    const uniqueGroupIds = [...new Set(rawGroupIds)];
+
+    const multiVendorGroupIds = new Set();
+    if (uniqueGroupIds.length) {
+      const oids = uniqueGroupIds
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+      const counts = await Order.aggregate([
+        { $match: { orderGroupId: { $in: oids } } },
+        { $group: { _id: "$orderGroupId", count: { $sum: 1 } } },
+      ]);
+      counts.forEach((c) => { if (c.count > 1) multiVendorGroupIds.add(c._id.toString()); });
+    }
+
+    // Inject isMultiVendor flag into each return's orderId object
+    requests = requests.map((r) => {
+      if (!r.orderId) return r;
+      const gk = r.orderId.orderGroupId?.toString();
+      return { ...r, orderId: { ...r.orderId, isMultiVendor: !!(gk && multiVendorGroupIds.has(gk)) } };
+    });
+
     return res.status(200).json({ success: true, data: requests, count: requests.length, total,
       pagination: { page: parseInt(page), limit: parseInt(limit), totalPages: Math.ceil(total / limit) },
     });
@@ -52,12 +80,25 @@ const listAllReturns = async (req, res) => {
 // ── GET /api/admin/returns/:id ────────────────────────────────────────────
 const getReturnDetail = async (req, res) => {
   try {
+    const mongoose  = require("mongoose");
+    const Order     = require("../../models/Order");
     const returnReq = await ReturnRequest.findById(req.params.id)
-      .populate("orderId",    "cartItems totalAmount orderDate customerName addressInfo paymentStatus escrowReleased")
+      .populate("orderId",    "cartItems totalAmount orderDate customerName addressInfo paymentStatus escrowReleased vendorOrderId parentOrderId orderGroupId")
       .populate("customerId", "userName email")
       .populate("vendorId",   "userName email");
     if (!returnReq) return res.status(404).json({ success: false, message: "Return request not found." });
-    return res.status(200).json({ success: true, data: returnReq });
+
+    // Inject isMultiVendor flag
+    const groupKey = returnReq.orderId?.orderGroupId?.toString();
+    let isMultiVendor = false;
+    if (groupKey && mongoose.Types.ObjectId.isValid(groupKey)) {
+      const siblingCount = await Order.countDocuments({ orderGroupId: new mongoose.Types.ObjectId(groupKey) });
+      isMultiVendor = siblingCount > 1;
+    }
+    const data = returnReq.toObject ? returnReq.toObject() : returnReq;
+    if (data.orderId) data.orderId.isMultiVendor = isMultiVendor;
+
+    return res.status(200).json({ success: true, data });
   } catch (e) {
     console.error("getReturnDetail:", e);
     res.status(500).json({ success: false, message: "Server error." });

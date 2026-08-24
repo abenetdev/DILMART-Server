@@ -43,9 +43,11 @@ const adminReturnRouter           = require("./routes/admin/return-routes");
 const adminCategoryRouter         = require("./routes/admin/category-routes");
 const adminBannerRouter           = require("./routes/admin/banner-routes");
 const adminSettingsRouter         = require("./routes/admin/settings-routes");
+const adminBrandRouter            = require("./routes/admin/brand-routes");
 const vendorProfileRouter         = require("./routes/vendor/profile-routes");
 const commonFeatureRouter         = require("./routes/common/feature-routes");
 const shopCategoryRouter          = require("./routes/shop/category-routes");
+const shopBrandRouter             = require("./routes/shop/brand-routes");
 const { connectDB } = require("./config/db");
 
 const { initNotificationService } = require("./services/notificationService");
@@ -133,6 +135,7 @@ app.use("/api/admin/returns",             adminReturnRouter);
 app.use("/api/admin/categories",          adminCategoryRouter);
 app.use("/api/admin/banners",             adminBannerRouter);
 app.use("/api/admin/settings",            adminSettingsRouter);
+app.use("/api/admin/brands",              adminBrandRouter);
 
 app.use("/api/vendor/products",      vendorProductsRouter);
 app.use("/api/vendor/orders",        vendorOrderRouter);
@@ -155,6 +158,7 @@ app.use("/api/shop/store",    shopStoreRouter);
 app.use("/api/shop/seller",   shopSellerRouter);
 app.use("/api/shop/returns",  shopReturnRouter);
 app.use("/api/shop/categories", shopCategoryRouter);
+app.use("/api/shop/brands",     shopBrandRouter);
 
 app.use("/api/common/feature", commonFeatureRouter);
 

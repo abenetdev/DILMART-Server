@@ -468,6 +468,20 @@ const getAllOrdersByUser = async (req, res) => {
         );
         group.orderStatus = minStatus;
       }
+
+      // ── Order ID resolution ──────────────────────────────────────────────
+      // Multi-vendor checkout: show the shared parent ID (DM-XXXXX)
+      // Single-vendor checkout: show that vendor's own order ID (ORD-XXXXX)
+      // Legacy fallback: ORD- + last 8 chars of the groupId ObjectId
+      const isMultiVendor = group.subOrders.length > 1;
+      if (isMultiVendor) {
+        group.displayOrderId = group.parentOrderId
+          || `ORD-${group.orderGroupId.toString().slice(-8).toUpperCase()}`;
+      } else {
+        group.displayOrderId = group.subOrders[0]?.vendorOrderId
+          || `ORD-${group.orderGroupId.toString().slice(-8).toUpperCase()}`;
+      }
+
       return group;
     });
 
@@ -570,6 +584,14 @@ const getOrderDetails = async (req, res) => {
         };
       }),
     };
+
+    // ── Order ID resolution (same logic as list endpoint) ──────────────────
+    // Multi-vendor: use the shared parent ID (DM-XXXXX)
+    // Single-vendor: use that vendor's own order ID (ORD-XXXXX)
+    const isMultiVendor = grouped.subOrders.length > 1;
+    grouped.displayOrderId = isMultiVendor
+      ? (grouped.parentOrderId || `ORD-${groupKey.slice(-8).toUpperCase()}`)
+      : (grouped.subOrders[0]?.vendorOrderId || `ORD-${groupKey.slice(-8).toUpperCase()}`);
 
     res.status(200).json({ success: true, data: grouped });
   } catch (e) {

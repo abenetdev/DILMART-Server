@@ -39,7 +39,7 @@ const listVendorReturns = async (req, res) => {
     if (status && status !== "all") query.status = status;
 
     let requests = await ReturnRequest.find(query)
-      .populate("orderId",    "cartItems totalAmount orderDate customerName")
+      .populate("orderId",    "cartItems totalAmount orderDate customerName vendorOrderId parentOrderId orderGroupId")
       .populate("customerId", "userName email")
       .sort({ createdAt: -1 })
       .lean();
@@ -52,6 +52,31 @@ const listVendorReturns = async (req, res) => {
         r.reason?.includes(s)
       );
     }
+
+    // Determine which orderGroupIds are multi-vendor
+    const mongoose = require("mongoose");
+    const Order    = require("../../models/Order");
+    const uniqueGroupIds = [...new Set(
+      requests.map((r) => r.orderId?.orderGroupId?.toString()).filter(Boolean)
+    )];
+    const multiVendorGroupIds = new Set();
+    if (uniqueGroupIds.length) {
+      const oids = uniqueGroupIds
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+      const counts = await Order.aggregate([
+        { $match: { orderGroupId: { $in: oids } } },
+        { $group: { _id: "$orderGroupId", count: { $sum: 1 } } },
+      ]);
+      counts.forEach((c) => { if (c.count > 1) multiVendorGroupIds.add(c._id.toString()); });
+    }
+
+    requests = requests.map((r) => {
+      if (!r.orderId) return r;
+      const gk = r.orderId.orderGroupId?.toString();
+      return { ...r, orderId: { ...r.orderId, isMultiVendor: !!(gk && multiVendorGroupIds.has(gk)) } };
+    });
+
     return res.status(200).json({ success: true, data: requests, count: requests.length });
   } catch (e) {
     console.error("listVendorReturns:", e);
@@ -64,14 +89,26 @@ const getVendorReturnDetail = async (req, res) => {
   try {
     const vendorId  = getVendorId(req);
     const returnReq = await ReturnRequest.findOne({ _id: req.params.id, vendorId })
-      .populate("orderId",    "cartItems totalAmount orderDate customerName addressInfo")
+      .populate("orderId",    "cartItems totalAmount orderDate customerName addressInfo vendorOrderId parentOrderId orderGroupId")
       .populate("customerId", "userName email");
     if (!returnReq) return res.status(404).json({ success: false, message: "Not found." });
 
     // Lazy auto-escalation check
     await autoEscalateIfNeeded(returnReq);
 
-    return res.status(200).json({ success: true, data: returnReq });
+    // Inject isMultiVendor flag
+    const mongoose = require("mongoose");
+    const Order    = require("../../models/Order");
+    const groupKey = returnReq.orderId?.orderGroupId?.toString();
+    let isMultiVendor = false;
+    if (groupKey && mongoose.Types.ObjectId.isValid(groupKey)) {
+      const siblingCount = await Order.countDocuments({ orderGroupId: new mongoose.Types.ObjectId(groupKey) });
+      isMultiVendor = siblingCount > 1;
+    }
+    const data = returnReq.toObject ? returnReq.toObject() : returnReq;
+    if (data.orderId) data.orderId.isMultiVendor = isMultiVendor;
+
+    return res.status(200).json({ success: true, data });
   } catch (e) {
     console.error("getVendorReturnDetail:", e);
     res.status(500).json({ success: false, message: "Server error." });

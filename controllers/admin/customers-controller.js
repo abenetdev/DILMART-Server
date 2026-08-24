@@ -187,6 +187,16 @@ const getCustomerById = async (req, res) => {
       .sort({ orderDate: -1 })
       .lean();
 
+    // Count how many sub-orders share each orderGroupId
+    // → groups with >1 sub-order are multi-vendor checkouts
+    const groupCountMap = {};
+    orders.forEach((o) => {
+      if (o.orderGroupId) {
+        const key = o.orderGroupId.toString();
+        groupCountMap[key] = (groupCountMap[key] || 0) + 1;
+      }
+    });
+
     const totalOrders = orders.length;
     const paidOrders  = orders.filter((o) => o.paymentStatus === "paid");
     const totalSpent  = paidOrders.reduce((s, o) => s + (o.totalAmount || 0), 0);
@@ -229,12 +239,22 @@ const getCustomerById = async (req, res) => {
     if (user.isEmailVerified) timeline.push({ event: "Email Verified", date: user.updatedAt, type: "verify" });
     if (paidOrders.length > 0) {
       const sorted = [...paidOrders].sort((a, b) => new Date(a.orderDate) - new Date(b.orderDate));
-      timeline.push({ event: "First Order Placed", date: sorted[0].orderDate, type: "order",
-        meta: `Order ORD-${sorted[0]._id.toString().slice(-8).toUpperCase()} — ETB ${sorted[0].totalAmount}` });
+      const firstOrder = sorted[0];
+      const lastOrder  = sorted[sorted.length - 1];
+
+      const resolveId = (o) => {
+        const key = o.orderGroupId?.toString();
+        const isMulti = key && (groupCountMap[key] || 0) > 1;
+        return isMulti
+          ? (o.parentOrderId  || "ORD-" + o._id.toString().slice(-8).toUpperCase())
+          : (o.vendorOrderId  || "ORD-" + o._id.toString().slice(-8).toUpperCase());
+      };
+
+      timeline.push({ event: "First Order Placed", date: firstOrder.orderDate, type: "order",
+        meta: `Order ${resolveId(firstOrder)} — ETB ${firstOrder.totalAmount}` });
       if (paidOrders.length > 1) {
-        const last = sorted[sorted.length - 1];
-        timeline.push({ event: "Latest Order", date: last.orderDate, type: "order",
-          meta: `Order ORD-${last._id.toString().slice(-8).toUpperCase()} — ETB ${last.totalAmount}` });
+        timeline.push({ event: "Latest Order", date: lastOrder.orderDate, type: "order",
+          meta: `Order ${resolveId(lastOrder)} — ETB ${lastOrder.totalAmount}` });
       }
     }
     if (reviews.length > 0) {
@@ -262,16 +282,23 @@ const getCustomerById = async (req, res) => {
           cancelled,
           paidCount: paidOrders.length,
         },
-        orders: orders.map((o) => ({
-          _id:           o._id,
-          orderId:       "ORD-" + o._id.toString().slice(-8).toUpperCase(),
-          orderDate:     o.orderDate,
-          totalAmount:   o.totalAmount,
-          paymentStatus: o.paymentStatus,
-          orderStatus:   o.orderStatus,
-          vendorId:      o.vendorId,
-          itemCount:     o.cartItems?.length || 0,
-        })),
+        orders: orders.map((o) => {
+          const groupKey     = o.orderGroupId?.toString();
+          const isMultiVendor = groupKey && (groupCountMap[groupKey] || 0) > 1;
+          const displayId    = isMultiVendor
+            ? (o.parentOrderId  || ("ORD-" + o._id.toString().slice(-8).toUpperCase()))
+            : (o.vendorOrderId  || ("ORD-" + o._id.toString().slice(-8).toUpperCase()));
+          return {
+            _id:           o._id,
+            orderId:       displayId,
+            orderDate:     o.orderDate,
+            totalAmount:   o.totalAmount,
+            paymentStatus: o.paymentStatus,
+            orderStatus:   o.orderStatus,
+            vendorId:      o.vendorId,
+            itemCount:     o.cartItems?.length || 0,
+          };
+        }),
         addresses,
         reviews: enrichedReviews,
         wishlist: wishlist?.items?.map((item) => {
