@@ -35,21 +35,52 @@ if (process.env.NODE_ENV !== "production") {
   });
 }
 
-router.get("/check-auth", authMiddleware, (req, res) => {
-  const jwt        = require("jsonwebtoken");
-  const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
-  const token = jwt.sign(
-    {
-      id:           req.user.id,
-      role:         req.user.role,
-      email:        req.user.email,
-      userName:     req.user.userName,
-      tokenVersion: req.user.tokenVersion ?? 0,
-    },
-    JWT_SECRET,
-    { expiresIn: "7d" }
-  );
-  res.status(200).json({ success: true, message: "Authenticated user!", token, user: req.user });
+router.get("/check-auth", authMiddleware, async (req, res) => {
+  try {
+    const jwt        = require("jsonwebtoken");
+    const User       = require("../../models/User");
+    const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+
+    // authMiddleware already fetched and attached the DB role to req.user.role.
+    // We also fetch userName here in case it was updated since the JWT was issued.
+    const dbUser = await User.findById(req.user.id)
+      .select("role userName email")
+      .lean();
+
+    const role     = dbUser?.role     || req.user.role;
+    const userName = dbUser?.userName || req.user.userName;
+    const email    = dbUser?.email    || req.user.email;
+
+    const token = jwt.sign(
+      {
+        id:           req.user.id,
+        role,
+        email,
+        userName,
+        tokenVersion: req.user.tokenVersion ?? 0,
+      },
+      JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+
+    const isProduction = process.env.NODE_ENV === "production";
+    res.cookie("token", token, {
+      httpOnly: true,
+      secure:   isProduction,
+      sameSite: isProduction ? "none" : "lax",
+      maxAge:   7 * 24 * 60 * 60 * 1000,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Authenticated user!",
+      token,
+      user: { id: req.user.id, role, email, userName },
+    });
+  } catch (e) {
+    console.error("check-auth:", e);
+    res.status(500).json({ success: false, message: "Server error" });
+  }
 });
 
 router.put("/profile",          authMiddleware, updateProfile);

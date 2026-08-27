@@ -238,8 +238,10 @@ const authMiddleware = async (req, res, next) => {
     const decoded = jwt.verify(token, JWT_SECRET);
     const userId  = decoded.id || decoded._id;
 
-    // Validate against DB: catches suspended accounts and force-logouts
-    const user = await User.findById(userId).select("accountStatus tokenVersion").lean();
+    // Validate against DB: catches suspended accounts, force-logouts, and role changes
+    // We also fetch `role` so promotions (user → vendor) and demotions are picked up
+    // without requiring a logout/login cycle.
+    const user = await User.findById(userId).select("accountStatus tokenVersion role").lean();
     if (!user) {
       return res.status(401).json({ success: false, message: "Unauthorised user!" });
     }
@@ -251,7 +253,10 @@ const authMiddleware = async (req, res, next) => {
       return res.status(401).json({ success: false, message: "Session expired. Please log in again." });
     }
 
-    req.user = { ...decoded, id: userId ? userId.toString() : undefined };
+    // Always use the DB role as the source of truth — overrides whatever is in the JWT.
+    // This ensures vendor promotions and role changes are reflected immediately
+    // on the next request without requiring a logout/login cycle.
+    req.user = { ...decoded, id: userId ? userId.toString() : undefined, role: user.role };
     next();
   } catch {
     res.status(401).json({ success: false, message: "Unauthorised user!" });
