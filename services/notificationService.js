@@ -5,9 +5,15 @@
  * To add a new notification type in the future, add a new builder function
  * (e.g. buildOrderCancelledNotification) and call createAndEmit() with it —
  * the core pipeline stays unchanged.
+ *
+ * Delivery channels (per notification):
+ *   1. MongoDB — always persisted (source of truth)
+ *   2. Socket.IO — real-time in-app delivery when vendor is online
+ *   3. FCM — push to vendor devices (NEW_ORDER + recipientRole=vendor ONLY)
  */
 
 const Notification = require("../models/Notification");
+const { sendNewOrderNotification } = require("./fcmService");
 
 // Populated at server startup via initNotificationService()
 let _io = null;
@@ -23,17 +29,20 @@ function initNotificationService(io) {
 // ── Core pipeline ──────────────────────────────────────────────────────────
 
 /**
- * Persist a notification to MongoDB, then emit it over Socket.IO to the
- * vendor's private room if they are online.
+ * Persist a notification to MongoDB, emit it over Socket.IO, and — for
+ * vendor NEW_ORDER notifications only — fire an FCM push.
  *
  * @param {Object} params
- * @param {string} params.recipientId       - The vendor / admin / customer id
- * @param {string} [params.recipientRole]   - "vendor" | "admin" | "customer"
- * @param {string} params.type              - Notification type constant
+ * @param {string} params.recipientId        - The vendor / admin / customer id
+ * @param {string} [params.recipientRole]    - "vendor" | "admin" | "customer"
+ * @param {string} params.type               - Notification type constant
  * @param {string} params.title
  * @param {string} params.message
  * @param {string} [params.relatedEntityType]
  * @param {string} [params.relatedEntityId]
+ * @param {string} [params.vendorOrderId]    - Human-readable vendor order ref
+ *                                             (ORD-XXXXX). Forwarded to FCM
+ *                                             payload for deep-linking only.
  * @returns {Promise<import("mongoose").Document>} saved notification
  */
 async function createAndEmit({
@@ -44,8 +53,9 @@ async function createAndEmit({
   message,
   relatedEntityType = "order",
   relatedEntityId,
+  vendorOrderId,          // NEW — passed through from notifyNewOrder()
 }) {
-  // 1. Persist
+  // ── 1. Persist ────────────────────────────────────────────────────────────
   const notification = await Notification.create({
     recipientId,
     recipientRole,
@@ -57,7 +67,7 @@ async function createAndEmit({
     isRead: false,
   });
 
-  // 2. Emit in real-time if Socket.IO is available
+  // ── 2. Socket.IO — real-time in-app (existing behaviour, unchanged) ───────
   if (_io) {
     const room = `vendor_${recipientId.toString()}`;
     _io.to(room).emit("newOrderNotification", {
@@ -66,6 +76,22 @@ async function createAndEmit({
       message:        notification.message,
       orderId:        relatedEntityId ? relatedEntityId.toString() : null,
       createdAt:      notification.createdAt,
+    });
+  }
+
+  // ── 3. FCM push — vendor NEW_ORDER notifications only ────────────────────
+  // Gate: only vendor role + NEW_ORDER type to avoid pushing admin/customer
+  // notifications or any future notification types that should not get FCM.
+  // Fire-and-forget: errors are swallowed inside sendNewOrderNotification()
+  // so they can NEVER affect the return value or break the caller.
+  if (recipientRole === "vendor" && type === "NEW_ORDER") {
+    sendNewOrderNotification({
+      vendorId:      recipientId.toString(),
+      orderId:       relatedEntityId ? relatedEntityId.toString() : null,
+      vendorOrderId: vendorOrderId || null,
+    }).catch((err) => {
+      // Extra safety net — sendNewOrderNotification already catches internally
+      console.error("[FCM] Unexpected error in sendNewOrderNotification:", err.message);
     });
   }
 
@@ -81,7 +107,7 @@ async function createAndEmit({
  * @param {Object} p
  * @param {string} p.vendorId
  * @param {string} p.orderId
- * @param {string} p.orderNumber   - short display id (last 6 chars of orderId)
+ * @param {string} p.orderNumber   - vendorOrderId (ORD-XXXXX) — matches dashboard
  * @param {number} p.amount
  * @param {string} p.customerName
  */
@@ -94,10 +120,12 @@ async function notifyNewOrder({ vendorId, orderId, orderNumber, amount, customer
     message:           `Order #${orderNumber} • ${amount.toLocaleString()} ETB from ${customerName}`,
     relatedEntityType: "order",
     relatedEntityId:   orderId,
+    vendorOrderId:     orderNumber,   // forwarded to FCM for the deep-link payload
   });
 }
 
 // ── Return & Refund notifications ─────────────────────────────────────────
+// None of these are vendor+NEW_ORDER so they will NOT trigger FCM.
 
 async function notifyReturnSubmitted({ vendorId, returnId, orderId, orderNumber, customerName }) {
   return createAndEmit({

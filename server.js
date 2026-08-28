@@ -22,6 +22,7 @@ const vendorStoreRouter    = require("./routes/vendor/store-routes");
 const vendorWalletRouter   = require("./routes/vendor/wallet-routes");
 const vendorDashboardRouter = require("./routes/vendor/dashboard-routes");
 const vendorNotificationRouter = require("./routes/vendor/notification-routes");
+const vendorFcmRouter      = require("./routes/vendor/fcm-routes");
 const vendorReturnRouter   = require("./routes/vendor/return-routes");
 
 const shopProductsRouter    = require("./routes/shop/products-routes");
@@ -51,6 +52,7 @@ const shopBrandRouter             = require("./routes/shop/brand-routes");
 const { connectDB } = require("./config/db");
 
 const { initNotificationService } = require("./services/notificationService");
+const { initFCM }                = require("./services/fcmService");
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -77,6 +79,9 @@ const io = new Server(httpServer, {
 
 // Inject io into the notification service so it can emit events
 initNotificationService(io);
+
+// Initialize Firebase Admin SDK for FCM push notifications
+initFCM();
 
 // ── Socket.IO: vendor private rooms ────────────────────────────────────────
 io.on("connection", (socket) => {
@@ -143,6 +148,7 @@ app.use("/api/vendor/store",         vendorStoreRouter);
 app.use("/api/vendor/wallet",        vendorWalletRouter);
 app.use("/api/vendor/dashboard",     vendorDashboardRouter);
 app.use("/api/vendor/notifications", vendorNotificationRouter);
+app.use("/api/vendor/fcm-token",     vendorFcmRouter);
 app.use("/api/vendor/profile",       vendorProfileRouter);
 app.use("/api/vendor/returns",       vendorReturnRouter);
 

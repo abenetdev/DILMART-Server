@@ -137,7 +137,10 @@ async function confirmPaidOrders(orders, payerReference) {
 
     // ── Fire vendor notification (non-blocking) ──────────────────────────
     if (order.vendorId) {
-      const orderNumber = order._id.toString().slice(-6).toUpperCase();
+      // Use vendorOrderId (ORD-XXXXX) so the reference matches the vendor
+      // dashboard's order list. Falls back to last-6 of _id for legacy orders
+      // that pre-date the vendorOrderId field.
+      const orderNumber  = order.vendorOrderId || order._id.toString().slice(-6).toUpperCase();
       const customerName = order.customerName || "a customer";
       notifyNewOrder({
         vendorId:     order.vendorId.toString(),
