@@ -126,10 +126,20 @@ async function sendNewOrderNotification({ vendorId, orderId, vendorOrderId }) {
   //
   // By sending a DATA-ONLY message we guarantee the push event fires in sw.js,
   // which then calls self.registration.showNotification() with the full DilMart
-  // branding, deep-link data, requireInteraction, and foreground-suppression
-  // logic.
+  // branding, deep-link data, and requireInteraction.
   //
   // All values in data: {} MUST be strings — FCM rejects non-string values.
+  //
+  // URL: we send an ABSOLUTE URL so the SW notificationclick handler opens the
+  // correct domain in both dev and production. CLIENT_BASE_URL is already set
+  // in server/.env (e.g. https://dilmart-client.vercel.app).
+  // Fallback: if the env var is missing the SW will use its own origin instead.
+  const clientBase = (process.env.CLIENT_BASE_URL || "").replace(/\/$/, "");
+  const orderPath  = `/vendor/orders/${orderId}`;
+  const absoluteUrl = clientBase
+    ? `${clientBase}${orderPath}`
+    : orderPath; // SW will resolve against its own origin as fallback
+
   const message = {
     // No top-level notification: {} — data-only ensures sw.js handles display
     data: {
@@ -138,7 +148,7 @@ async function sendNewOrderNotification({ vendorId, orderId, vendorOrderId }) {
       body:          "You have received a new order. Tap to view the order.",
       orderId:       orderId       ? String(orderId)       : "",
       vendorOrderId: vendorOrderId ? String(vendorOrderId) : "",
-      url:           `/vendor/orders/${orderId}`,
+      url:           absoluteUrl,
     },
     // webpush section: delivery hints only — no notification field here either,
     // because webpush.notification also bypasses the SW push handler.
@@ -150,8 +160,8 @@ async function sendNewOrderNotification({ vendorId, orderId, vendorOrderId }) {
         Urgency: "high",
       },
       fcmOptions: {
-        // Fallback link if the SW cannot handle the click
-        link: `/vendor/orders/${orderId}`,
+        // Fallback link used by FCM if the SW cannot handle the click
+        link: absoluteUrl,
       },
     },
     tokens,
