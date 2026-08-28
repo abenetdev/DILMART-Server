@@ -53,7 +53,9 @@ async function createAndEmit({
   message,
   relatedEntityType = "order",
   relatedEntityId,
-  vendorOrderId,          // NEW — passed through from notifyNewOrder()
+  vendorOrderId,    // forwarded to FCM for the deep-link payload (ORD-XXXXX)
+  amount,           // forwarded to FCM for richer notification body (ETB amount)
+  customerName,     // forwarded to FCM for richer notification body
 }) {
   // ── 1. Persist ────────────────────────────────────────────────────────────
   const notification = await Notification.create({
@@ -80,17 +82,14 @@ async function createAndEmit({
   }
 
   // ── 3. FCM push — vendor NEW_ORDER notifications only ────────────────────
-  // Gate: only vendor role + NEW_ORDER type to avoid pushing admin/customer
-  // notifications or any future notification types that should not get FCM.
-  // Fire-and-forget: errors are swallowed inside sendNewOrderNotification()
-  // so they can NEVER affect the return value or break the caller.
   if (recipientRole === "vendor" && type === "NEW_ORDER") {
     sendNewOrderNotification({
       vendorId:      recipientId.toString(),
       orderId:       relatedEntityId ? relatedEntityId.toString() : null,
       vendorOrderId: vendorOrderId || null,
+      amount:        amount        || null,
+      customerName:  customerName  || null,
     }).catch((err) => {
-      // Extra safety net — sendNewOrderNotification already catches internally
       console.error("[FCM] Unexpected error in sendNewOrderNotification:", err.message);
     });
   }
@@ -120,7 +119,9 @@ async function notifyNewOrder({ vendorId, orderId, orderNumber, amount, customer
     message:           `Order #${orderNumber} • ${amount.toLocaleString()} ETB from ${customerName}`,
     relatedEntityType: "order",
     relatedEntityId:   orderId,
-    vendorOrderId:     orderNumber,   // forwarded to FCM for the deep-link payload
+    vendorOrderId:     orderNumber,
+    amount,
+    customerName,
   });
 }
 

@@ -92,8 +92,10 @@ function initFCM() {
  * @param {string} params.vendorId      - Vendor User._id (string)
  * @param {string} params.orderId       - Order._id (string) — for deep-link
  * @param {string} params.vendorOrderId - Human-readable order ref (ORD-XXXXX)
+ * @param {number} [params.amount]      - Order total in ETB
+ * @param {string} [params.customerName] - Customer display name
  */
-async function sendNewOrderNotification({ vendorId, orderId, vendorOrderId }) {
+async function sendNewOrderNotification({ vendorId, orderId, vendorOrderId, amount, customerName }) {
   if (!_messagingReady) {
     // FCM not configured — silent skip, no error thrown
     return;
@@ -134,33 +136,42 @@ async function sendNewOrderNotification({ vendorId, orderId, vendorOrderId }) {
   // correct domain in both dev and production. CLIENT_BASE_URL is already set
   // in server/.env (e.g. https://dilmart-client.vercel.app).
   // Fallback: if the env var is missing the SW will use its own origin instead.
-  const clientBase = (process.env.CLIENT_BASE_URL || "").replace(/\/$/, "");
-  const orderPath  = `/vendor/orders/${orderId}`;
-  const absoluteUrl = clientBase
-    ? `${clientBase}${orderPath}`
-    : orderPath; // SW will resolve against its own origin as fallback
+  const clientBase  = (process.env.CLIENT_BASE_URL || "").replace(/\/$/, "");
+  const orderPath   = `/vendor/orders/${orderId}`;
+  const absoluteUrl = clientBase ? `${clientBase}${orderPath}` : orderPath;
+
+  // ── Build a rich, human-readable notification body ───────────────────────
+  // Include vendorOrderId and amount when available so the vendor immediately
+  // knows which order arrived and its value without opening the app.
+  // customerName is intentionally omitted from the system notification body
+  // to keep it concise and avoid showing customer PII in OS lock screens.
+  let notifBody = "You have a new order waiting for confirmation.";
+  if (vendorOrderId && amount) {
+    notifBody = `Order #${vendorOrderId} · ${Number(amount).toLocaleString("en-ET")} ETB`;
+  } else if (vendorOrderId) {
+    notifBody = `Order #${vendorOrderId} is ready for confirmation.`;
+  } else if (amount) {
+    notifBody = `New order · ${Number(amount).toLocaleString("en-ET")} ETB`;
+  }
 
   const message = {
-    // No top-level notification: {} — data-only ensures sw.js handles display
+    // DATA-ONLY — no top-level notification: {} so the browser never auto-handles
+    // display and our sw.js push handler always fires.
     data: {
       type:          "NEW_ORDER",
-      title:         "New Order Received",
-      body:          "You have received a new order. Tap to view the order.",
+      title:         "\uD83C\uDF89 New Order Received",   // 🎉 as unicode escape (safe in JSON)
+      body:          notifBody,
       orderId:       orderId       ? String(orderId)       : "",
       vendorOrderId: vendorOrderId ? String(vendorOrderId) : "",
+      amount:        amount        ? String(amount)        : "",
       url:           absoluteUrl,
     },
-    // webpush section: delivery hints only — no notification field here either,
-    // because webpush.notification also bypasses the SW push handler.
     webpush: {
       headers: {
-        // TTL: keep the message in FCM queue for 24 hours if device is offline
-        TTL: "86400",
-        // Urgency: deliver promptly for order notifications
+        TTL:     "86400",
         Urgency: "high",
       },
       fcmOptions: {
-        // Fallback link used by FCM if the SW cannot handle the click
         link: absoluteUrl,
       },
     },
