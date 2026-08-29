@@ -155,11 +155,11 @@ async function sendNewOrderNotification({ vendorId, orderId, vendorOrderId, amou
   }
 
   const message = {
-    // DATA-ONLY — no top-level notification: {} so the browser never auto-handles
-    // display and our sw.js push handler always fires.
+    // DATA-ONLY fields for the SW push handler and notificationclick deep-link.
+    // These are always present regardless of foreground/background state.
     data: {
       type:          "NEW_ORDER",
-      title:         "\uD83C\uDF89 New Order Received",   // 🎉 as unicode escape (safe in JSON)
+      title:         "\uD83C\uDF89 New Order Received",
       body:          notifBody,
       orderId:       orderId       ? String(orderId)       : "",
       vendorOrderId: vendorOrderId ? String(vendorOrderId) : "",
@@ -169,9 +169,53 @@ async function sendNewOrderNotification({ vendorId, orderId, vendorOrderId, amou
     webpush: {
       headers: {
         TTL:     "86400",
+        // "high" urgency tells the push service to deliver immediately,
+        // even when the device is in battery-saving mode or the screen is off.
         Urgency: "high",
       },
+      // ── webpush.notification — REQUIRED for lock-screen delivery ──────────
+      // When a PWA is closed/killed on Android (or the phone is locked),
+      // Chrome's background task manager classifies data-only messages as
+      // low priority and may delay or drop them entirely to save battery.
+      //
+      // Adding webpush.notification upgrades the message to "notification
+      // message" priority, which guarantees the OS wakes up and shows it on
+      // the lock screen — exactly like TikTok, Snapchat, or SMS.
+      //
+      // Behaviour by scenario:
+      //  • PWA closed / phone locked → OS shows this notification directly
+      //    from the push infrastructure. SW push event may or may not fire.
+      //  • PWA open in foreground    → onMessage() in useFCM.js intercepts
+      //    the message first; SW push event does NOT fire → no OS popup.
+      //    The Socket.IO NewOrderToast handles the in-app display instead.
+      //  • PWA backgrounded (tab open, not focused) → SW push event fires,
+      //    SW calls showNotification() with full DilMart branding.
+      //    webpush.notification acts as a fallback in case SW fails.
+      //
+      // The data: {} fields above are always available to the notificationclick
+      // handler regardless of which path displayed the notification.
+      notification: {
+        title: "\uD83C\uDF89 New Order Received",
+        body:  notifBody,
+        icon:  "/icons/notification.jpg",
+        badge: "/icons/icon-192x192.png",
+        image: "/icons/notification.jpg",
+        tag:   `new-order-${orderId}`,
+        // requireInteraction keeps the notification visible until dismissed.
+        // Supported on desktop Chrome; mobile OSes handle persistence natively.
+        requireInteraction: true,
+        // vibrate: subtle pulse on Android when notification arrives
+        vibrate: [200, 100, 200],
+        // data nested inside notification is passed to notificationclick
+        data: {
+          url:          absoluteUrl,
+          orderId:      orderId       ? String(orderId)       : "",
+          vendorOrderId: vendorOrderId ? String(vendorOrderId) : "",
+          type:         "NEW_ORDER",
+        },
+      },
       fcmOptions: {
+        // Deep-link used by FCM infrastructure as the click action
         link: absoluteUrl,
       },
     },
