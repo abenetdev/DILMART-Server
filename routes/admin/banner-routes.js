@@ -1,6 +1,6 @@
 const express = require("express");
 const multer = require("multer");
-const { adminMiddleware } = require("../../controllers/auth/auth-controller");
+const { adminMiddleware } = require("../../middleware/auth-middleware");
 const {
   getAllBanners,
   createBanner,

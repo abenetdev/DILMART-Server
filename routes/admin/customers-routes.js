@@ -1,6 +1,6 @@
 const express = require("express");
-const { adminMiddleware } = require("../../controllers/auth/auth-controller");
 const { apiRateLimiter }  = require("../../middleware/rateLimiter");
+const { adminMiddleware } = require("../../middleware/auth-middleware");
 const {
   getAllCustomers,
   getCustomerById,

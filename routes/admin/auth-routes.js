@@ -3,8 +3,7 @@ const bcrypt  = require("bcryptjs");
 const jwt     = require("jsonwebtoken");
 const User    = require("../../models/User");
 const { authRateLimiter } = require("../../middleware/rateLimiter");
-const { adminMiddleware } = require("../../controllers/auth/auth-controller");
-
+const { adminMiddleware } = require("../../middleware/auth-middleware");
 const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
 const router     = express.Router();
 

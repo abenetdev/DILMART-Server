@@ -413,7 +413,7 @@ const resetCustomerPassword = async (req, res) => {
 
 // ── POST /api/admin/customers/:id/force-logout ─────────────────────────────
 // Increments tokenVersion so any JWT issued before this moment is rejected
-// by authMiddleware on the next request — effectively ending the session.
+// by userMiddleware on the next request — effectively ending the session.
 const forceLogout = async (req, res) => {
   try {
     const { id } = req.params;

@@ -3,12 +3,11 @@ const { authRateLimiter } = require("../../middleware/rateLimiter");
 const {
   registerUser, verifyOtp, resendOtp,
   loginUser, logoutUser,
-  authMiddleware,
   updateProfile, changePassword,
   forgotPassword, resetPassword,
 } = require("../../controllers/auth/auth-controller");
 const { googleAuth } = require("../../controllers/auth/google-auth-controller");
-
+const {userMiddleware} = require("../../middleware/auth-middleware")
 const router = express.Router();
 
 router.post("/register",        authRateLimiter, registerUser);
@@ -35,13 +34,13 @@ if (process.env.NODE_ENV !== "production") {
   });
 }
 
-router.get("/check-auth", authMiddleware, async (req, res) => {
+router.get("/check-auth", userMiddleware, async (req, res) => {
   try {
     const jwt        = require("jsonwebtoken");
     const User       = require("../../models/User");
     const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
 
-    // authMiddleware already fetched and attached the DB role to req.user.role.
+    // userMiddleware already fetched and attached the DB role to req.user.role.
     // We also fetch userName here in case it was updated since the JWT was issued.
     const dbUser = await User.findById(req.user.id)
       .select("role userName email")
@@ -83,7 +82,7 @@ router.get("/check-auth", authMiddleware, async (req, res) => {
   }
 });
 
-router.put("/profile",          authMiddleware, updateProfile);
-router.put("/change-password",  authMiddleware, changePassword);
+router.put("/profile",          userMiddleware, updateProfile);
+router.put("/change-password",  userMiddleware, changePassword);
 
 module.exports = router;

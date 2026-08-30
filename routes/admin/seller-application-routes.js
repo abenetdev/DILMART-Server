@@ -1,5 +1,5 @@
 const express = require("express");
-const { adminMiddleware } = require("../../controllers/auth/auth-controller");
+const { adminMiddleware } = require("../../middleware/auth-middleware");
 const {
   getAllApplications,
   approveApplication,

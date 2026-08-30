@@ -1,6 +1,6 @@
 const express = require("express");
-const { authMiddleware } = require("../../controllers/auth/auth-controller");
 const { apiRateLimiter } = require("../../middleware/rateLimiter");
+const {userMiddleware} = require("../../middleware/auth-middleware");
 const { upload, uploadMultiple } = require("../../helpers/cloudinary");
 const {
   handleImageUpload,
@@ -17,7 +17,7 @@ const {
 
 const router = express.Router();
 
-router.use(authMiddleware);
+router.use(userMiddleware);
 
 // Single image (store logo/banner)
 router.post("/upload-image",  apiRateLimiter, upload.single("my_file"),   handleImageUpload);

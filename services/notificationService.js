@@ -9,11 +9,12 @@
  * Delivery channels (per notification):
  *   1. MongoDB — always persisted (source of truth)
  *   2. Socket.IO — real-time in-app delivery when vendor is online
- *   3. FCM — push to vendor devices (NEW_ORDER + recipientRole=vendor ONLY)
+ *   3. SMS — out-of-app delivery via SMS Ethiopia (event-specific, non-blocking)
  */
 
 const Notification = require("../models/Notification");
-const { sendNewOrderNotification } = require("./fcmService");
+const User         = require("../models/User");
+const { sendSMS }  = require("../helpers/smsService");
 
 // Populated at server startup via initNotificationService()
 let _io = null;
@@ -29,8 +30,7 @@ function initNotificationService(io) {
 // ── Core pipeline ──────────────────────────────────────────────────────────
 
 /**
- * Persist a notification to MongoDB, emit it over Socket.IO, and — for
- * vendor NEW_ORDER notifications only — fire an FCM push.
+ * Persist a notification to MongoDB and emit it over Socket.IO.
  *
  * @param {Object} params
  * @param {string} params.recipientId        - The vendor / admin / customer id
@@ -40,9 +40,6 @@ function initNotificationService(io) {
  * @param {string} params.message
  * @param {string} [params.relatedEntityType]
  * @param {string} [params.relatedEntityId]
- * @param {string} [params.vendorOrderId]    - Human-readable vendor order ref
- *                                             (ORD-XXXXX). Forwarded to FCM
- *                                             payload for deep-linking only.
  * @returns {Promise<import("mongoose").Document>} saved notification
  */
 async function createAndEmit({
@@ -53,9 +50,6 @@ async function createAndEmit({
   message,
   relatedEntityType = "order",
   relatedEntityId,
-  vendorOrderId,    // forwarded to FCM for the deep-link payload (ORD-XXXXX)
-  amount,           // forwarded to FCM for richer notification body (ETB amount)
-  customerName,     // forwarded to FCM for richer notification body
 }) {
   // ── 1. Persist ────────────────────────────────────────────────────────────
   const notification = await Notification.create({
@@ -69,7 +63,7 @@ async function createAndEmit({
     isRead: false,
   });
 
-  // ── 2. Socket.IO — real-time in-app (existing behaviour, unchanged) ───────
+  // ── 2. Socket.IO — real-time in-app ──────────────────────────────────────
   if (_io) {
     const room = `vendor_${recipientId.toString()}`;
     _io.to(room).emit("newOrderNotification", {
@@ -78,19 +72,6 @@ async function createAndEmit({
       message:        notification.message,
       orderId:        relatedEntityId ? relatedEntityId.toString() : null,
       createdAt:      notification.createdAt,
-    });
-  }
-
-  // ── 3. FCM push — vendor NEW_ORDER notifications only ────────────────────
-  if (recipientRole === "vendor" && type === "NEW_ORDER") {
-    sendNewOrderNotification({
-      vendorId:      recipientId.toString(),
-      orderId:       relatedEntityId ? relatedEntityId.toString() : null,
-      vendorOrderId: vendorOrderId || null,
-      amount:        amount        || null,
-      customerName:  customerName  || null,
-    }).catch((err) => {
-      console.error("[FCM] Unexpected error in sendNewOrderNotification:", err.message);
     });
   }
 
@@ -103,6 +84,15 @@ async function createAndEmit({
 
 /**
  * Fire a NEW_ORDER notification for a vendor.
+ *
+ * Channels:
+ *   1. MongoDB + Socket.IO  — via createAndEmit() (always)
+ *   2. SMS Ethiopia          — non-blocking; failure never affects channels 1 & 2
+ *
+ * Duplicate protection: confirmPaidOrders() already guards against re-running
+ * for orders that are already paid (alreadyPaid fast-path), so this function
+ * is called at most once per vendor order.
+ *
  * @param {Object} p
  * @param {string} p.vendorId
  * @param {string} p.orderId
@@ -111,7 +101,8 @@ async function createAndEmit({
  * @param {string} p.customerName
  */
 async function notifyNewOrder({ vendorId, orderId, orderNumber, amount, customerName }) {
-  return createAndEmit({
+  // ── 1 & 2. MongoDB + Socket.IO (existing pipeline — untouched) ────────────
+  const notification = await createAndEmit({
     recipientId:       vendorId,
     recipientRole:     "vendor",
     type:              "NEW_ORDER",
@@ -119,14 +110,32 @@ async function notifyNewOrder({ vendorId, orderId, orderNumber, amount, customer
     message:           `Order #${orderNumber} • ${amount.toLocaleString()} ETB from ${customerName}`,
     relatedEntityType: "order",
     relatedEntityId:   orderId,
-    vendorOrderId:     orderNumber,
-    amount,
-    customerName,
   });
+
+  // ── 3. SMS — non-blocking, fire-and-forget ────────────────────────────────
+  // Fetch the vendor's phone from the User record.
+  // This runs after in-app notification is already saved — SMS failure is safe.
+  (async () => {
+    try {
+      const vendor = await User.findById(vendorId).select("phone").lean();
+      if (!vendor?.phone) {
+        console.warn(`[notificationService] Vendor ${vendorId} has no phone — SMS skipped for order ${orderNumber}.`);
+        return;
+      }
+
+      const smsText = `DilMart: New order #${orderNumber} received. Open DilMart to view the order.`;
+
+      await sendSMS({ msisdn: vendor.phone, text: smsText });
+    } catch (err) {
+      // SMS errors must never surface to the caller or affect order processing
+      console.error(`[notificationService] SMS send failed for order ${orderNumber} (vendor ${vendorId}):`, err);
+    }
+  })();
+
+  return notification;
 }
 
 // ── Return & Refund notifications ─────────────────────────────────────────
-// None of these are vendor+NEW_ORDER so they will NOT trigger FCM.
 
 async function notifyReturnSubmitted({ vendorId, returnId, orderId, orderNumber, customerName }) {
   return createAndEmit({

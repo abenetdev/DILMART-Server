@@ -1,5 +1,5 @@
 const express = require("express");
-const { authMiddleware } = require("../../controllers/auth/auth-controller");
+const { userMiddleware } = require("../../middleware/auth-middleware");
 const { paymentRateLimiter } = require("../../middleware/rateLimiter");
 const { validateOrderCreation, validateOrderVerification, validateObjectId } = require("../../middleware/validator");
 
@@ -19,6 +19,6 @@ router.post("/verify", paymentRateLimiter, validateOrderVerification, verifyOrde
 router.post("/chapa-webhook", chapaWebhook);
 router.get("/list/:userId", validateObjectId("userId"), getAllOrdersByUser);
 router.get("/details/:id", validateObjectId("id"), getOrderDetails);
-router.post("/confirm-delivery/:id", authMiddleware, validateObjectId("id"), confirmDeliveryByCustomer);
+router.post("/confirm-delivery/:id", userMiddleware, validateObjectId("id"), confirmDeliveryByCustomer);
 
 module.exports = router;

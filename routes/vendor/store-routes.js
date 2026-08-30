@@ -1,6 +1,6 @@
 const express = require("express");
-const { authMiddleware } = require("../../controllers/auth/auth-controller");
 const { apiRateLimiter } = require("../../middleware/rateLimiter");
+const {userMiddleware} = require("../../middleware/auth-middleware");
 const { upload } = require("../../helpers/cloudinary");
 const {
   getStore,
@@ -16,7 +16,7 @@ const router = express.Router();
 router.get("/check-slug/:slug", apiRateLimiter, checkSlug);
 
 // All other store routes require authentication
-router.use(authMiddleware);
+router.use(userMiddleware);
 
 router.get("/", apiRateLimiter, getStore);
 router.post("/", apiRateLimiter, createStore);

@@ -1,13 +1,13 @@
 const express = require("express");
 const multer  = require("multer");
-const { authMiddleware } = require("../../controllers/auth/auth-controller");
+const {userMiddleware} = require("../../middleware/auth-middleware");
 const {
   applyToBecomeSeller,
   getSellerStatus,
 } = require("../../controllers/shop/seller-controller");
 
 const router = express.Router();
-router.use(authMiddleware);
+router.use(userMiddleware);
 
 // Accept a single "licenceDocument" file (images + PDFs)
 const licenceUpload = multer({

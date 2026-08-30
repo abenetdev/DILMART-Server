@@ -1,6 +1,6 @@
 const express = require("express");
 const multer  = require("multer");
-const { authMiddleware } = require("../../controllers/auth/auth-controller");
+const {userMiddleware} = require("../../middleware/auth-middleware");
 const { apiRateLimiter } = require("../../middleware/rateLimiter");
 const {
   createReturnRequest, listMyReturnRequests, getMyReturnRequest,
@@ -9,7 +9,7 @@ const {
 } = require("../../controllers/shop/return-controller");
 
 const router = express.Router();
-router.use(authMiddleware);
+router.use(userMiddleware);
 router.use(apiRateLimiter);
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });

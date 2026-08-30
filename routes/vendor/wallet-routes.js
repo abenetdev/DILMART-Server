@@ -1,6 +1,6 @@
 const express = require("express");
-const { authMiddleware } = require("../../controllers/auth/auth-controller");
 const { apiRateLimiter } = require("../../middleware/rateLimiter");
+const {userMiddleware} = require("../../middleware/auth-middleware");
 const {
   getWallet, getTransactions, getWithdrawals,
   requestWithdrawal, getEarningsBreakdown,
@@ -9,7 +9,7 @@ const {
 
 const router = express.Router();
 
-router.use(authMiddleware);
+router.use(userMiddleware);
 
 router.get("/",                  apiRateLimiter, getWallet);
 router.get("/transactions",      apiRateLimiter, getTransactions);
