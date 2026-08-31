@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+﻿const mongoose = require("mongoose");
 
 const StoreSchema = new mongoose.Schema(
   {
@@ -10,7 +10,7 @@ const StoreSchema = new mongoose.Schema(
       unique: true, // One store per vendor
     },
 
-    // ── Store Information ──────────────────────────────────────
+    // Store Information
     storeName: {
       type: String,
       required: [true, "Store name is required"],
@@ -36,20 +36,11 @@ const StoreSchema = new mongoose.Schema(
       maxlength: [1000, "Description cannot exceed 1000 characters"],
     },
 
+    // Not enum-restricted — accepts any category slug created by admins dynamically.
+    // Previously this was a fixed enum which caused a ValidationError (500) when
+    // a seller application used a category slug not in the hardcoded list.
     businessCategory: {
       type: String,
-      enum: [
-        "fashion",
-        "electronics",
-        "beauty",
-        "home-living",
-        "automotive",
-        "sports",
-        "food-beverage",
-        "health-wellness",
-        "books",
-        "other",
-      ],
       default: "other",
     },
 
@@ -59,7 +50,7 @@ const StoreSchema = new mongoose.Schema(
       default: "active",
     },
 
-    // ── Branding ──────────────────────────────────────────────
+    // Branding
     logo: {
       type: String,
       default: "",
@@ -82,7 +73,11 @@ const StoreSchema = new mongoose.Schema(
       match: [/^#([A-Fa-f0-9]{6})$/, "Invalid hex color"],
     },
 
-    // ── Contact Information ───────────────────────────────────
+    // Contact Information
+    phone: {
+      type: String,
+      default: "",
+    },
 
     city: {
       type: String,
@@ -98,7 +93,8 @@ const StoreSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
-    // ── Store Policies ────────────────────────────────────────
+
+    // Store Policies
     aboutUs: {
       type: String,
       default: "",
@@ -124,7 +120,6 @@ const StoreSchema = new mongoose.Schema(
   }
 );
 
-// Indexes
 StoreSchema.index({ ownerId: 1 });
 StoreSchema.index({ slug: 1 }, { unique: true });
 StoreSchema.index({ status: 1 });

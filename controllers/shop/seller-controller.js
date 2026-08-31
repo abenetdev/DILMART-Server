@@ -1,4 +1,4 @@
-const jwt = require("jsonwebtoken");
+﻿const jwt = require("jsonwebtoken");
 const cloudinary            = require("cloudinary").v2;
 const SellerApplication     = require("../../models/SellerApplication");
 const User                  = require("../../models/User");
@@ -19,7 +19,7 @@ const uploadToCloudinary = (buffer, mimetype) => {
   });
 };
 
-// ── POST /api/shop/seller/apply ────────────────────────────────────────────
+// â”€â”€ POST /api/shop/seller/apply â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const applyToBecomeSeller = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -40,6 +40,12 @@ const applyToBecomeSeller = async (req, res) => {
     }
     if (!phone?.trim()) {
       return res.status(400).json({ success: false, message: "Phone number is required" });
+    }
+    if (!/^\d{10}$/.test(phone.trim())) {
+      return res.status(400).json({ success: false, message: "Phone number must be exactly 10 digits" });
+    }
+    if (!/^0[79]/.test(phone.trim())) {
+      return res.status(400).json({ success: false, message: "Phone number must start with 09 or 07" });
     }
 
     const user = await User.findById(userId);
@@ -91,7 +97,7 @@ const applyToBecomeSeller = async (req, res) => {
       if (existing.status === "approved") {
         return res.status(400).json({ success: false, message: "Application already approved" });
       }
-      // Rejected — allow reapply by updating existing record
+      // Rejected â€” allow reapply by updating existing record
       existing.storeName              = storeName.trim();
       existing.storeDescription       = storeDescription || "";
       existing.storeLocation          = storeLocation.trim();
@@ -135,7 +141,7 @@ const applyToBecomeSeller = async (req, res) => {
   }
 };
 
-// ── GET /api/shop/seller/status ────────────────────────────────────────────
+// â”€â”€ GET /api/shop/seller/status â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const getSellerStatus = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -156,7 +162,7 @@ const getSellerStatus = async (req, res) => {
   }
 };
 
-// ── GET /api/admin/seller-applications ────────────────────────────────────
+// â”€â”€ GET /api/admin/seller-applications â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const getAllApplications = async (req, res) => {
   try {
     const { status } = req.query;
@@ -174,7 +180,7 @@ const getAllApplications = async (req, res) => {
   }
 };
 
-// ── PUT /api/admin/seller-applications/:id/approve ────────────────────────
+// â”€â”€ PUT /api/admin/seller-applications/:id/approve â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const approveApplication = async (req, res) => {
   try {
     const { id }       = req.params;
@@ -253,11 +259,11 @@ const approveApplication = async (req, res) => {
     });
   } catch (e) {
     console.error("approveApplication:", e);
-    res.status(500).json({ success: false, message: "Server error" });
+    res.status(500).json({ success: false, message: process.env.NODE_ENV === "production" ? "Server error" : (e.message || "Server error") });
   }
 };
 
-// ── PUT /api/admin/seller-applications/:id/reject ─────────────────────────
+// â”€â”€ PUT /api/admin/seller-applications/:id/reject â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const rejectApplication = async (req, res) => {
   try {
     const { id }        = req.params;
@@ -297,3 +303,5 @@ module.exports = {
   approveApplication,
   rejectApplication,
 };
+
+

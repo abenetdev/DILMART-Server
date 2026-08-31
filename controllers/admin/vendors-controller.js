@@ -427,7 +427,7 @@ const registerVendor = async (req, res) => {
     });
 
     // Send welcome email (non-blocking)
-    const loginUrl = `${process.env.CLIENT_URL || "http://localhost:5173"}/auth/login`;
+    const loginUrl = `${process.env.CLIENT_BASE_URL || "http://localhost:5173"}/auth/login`;
     try {
       await sendVendorWelcomeEmail(newUser.email, newUser.userName, password, storeName.trim(), loginUrl);
     } catch (emailErr) {

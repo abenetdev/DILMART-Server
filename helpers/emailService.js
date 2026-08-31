@@ -97,7 +97,7 @@ function vendorWelcomeHtml(userName, email, tempPassword, storeName, loginUrl) {
       <table width="520" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.08);">
         <tr>
           <td style="background:linear-gradient(135deg,#065f46,#059669);padding:36px 40px;text-align:center;">
-            <h1 style="color:#fff;margin:0;font-size:24px;font-weight:700;">🎉 Welcome to MarketPlace!</h1>
+            <h1 style="color:#fff;margin:0;font-size:24px;font-weight:700;">🎉 Welcome to Dilmart!</h1>
             <p style="color:rgba(255,255,255,.8);margin:8px 0 0;font-size:14px;">Your seller account is ready</p>
           </td>
         </tr>
@@ -150,7 +150,7 @@ async function sendVendorWelcomeEmail(to, userName, tempPassword, storeName, log
   const { error } = await resend.emails.send({
     from:    FROM_ADDRESS,
     to,
-    subject: `Welcome to MarketPlace — Your seller account is ready`,
+    subject: `ketPlace — Your seller account is ready`,
     html:    vendorWelcomeHtml(userName, to, tempPassword, storeName, loginUrl),
   });
 
@@ -184,14 +184,14 @@ function passwordResetEmailHtml(otp, userName) {
             <td style="padding:40px 40px 32px;">
               <p style="margin:0 0 8px;font-size:15px;color:#374151;">Hi <strong>${userName || "there"}</strong>,</p>
               <p style="margin:0 0 28px;font-size:15px;color:#6b7280;line-height:1.6;">
-                We received a request to reset your DilMart password. Use the code below — it expires in <strong>10 minutes</strong>.
+                We received a request to reset your DilMart password. Use the code below it expires in <strong>10 minutes</strong>.
               </p>
               <div style="background:#f0fdf4;border:2px dashed #059669;border-radius:12px;padding:28px;text-align:center;margin-bottom:28px;">
                 <p style="margin:0 0 6px;font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:1px;font-weight:600;">Password Reset Code</p>
                 <p style="margin:0;font-size:42px;font-weight:800;letter-spacing:12px;color:#0a2e2c;font-family:'Courier New',monospace;">${otp}</p>
               </div>
               <p style="margin:0;font-size:13px;color:#9ca3af;line-height:1.6;">
-                If you didn't request a password reset, you can safely ignore this email — your password will not change.<br/>
+                If you didn't request a password reset, you can safely ignore this email your password will not change.<br/>
                 Never share this code with anyone.
               </p>
             </td>
