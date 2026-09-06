@@ -28,11 +28,12 @@ const getFilteredProducts = async (req, res) => {
 
     let sort = {};
     switch (sortBy) {
-      case "price-lowtohigh":  sort.price = 1;  break;
-      case "price-hightolow":  sort.price = -1; break;
-      case "title-atoz":       sort.title = 1;  break;
-      case "title-ztoa":       sort.title = -1; break;
-      default:                 sort.price = 1;  break;
+      case "price-lowtohigh":  sort.price = 1;           break;
+      case "price-hightolow":  sort.price = -1;          break;
+      case "title-atoz":       sort.title = 1;           break;
+      case "title-ztoa":       sort.title = -1;          break;
+      case "best-reviewed":    sort.averageReview = -1;  break;
+      default:                 sort.price = 1;           break;
     }
 
     const pageNum  = Math.max(1, parseInt(page,  10) || 1);

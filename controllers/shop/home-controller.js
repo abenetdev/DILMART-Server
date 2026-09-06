@@ -25,7 +25,7 @@ const getHomeData = async (req, res) => {
 
       // Popular Stores — active stores, newest first, max 6
       Store.find({ status: "active" })
-        .sort({ createdAt: -1 })
+        .sort({ averageReview: -1, createdAt: -1 })
         .limit(6)
         .lean(),
 
