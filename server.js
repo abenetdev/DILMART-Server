@@ -162,4 +162,88 @@ app.use("/api/shop/brands",     shopBrandRouter);
 
 app.use("/api/common/feature", commonFeatureRouter);
 
+// ── Bot / crawler OG meta injection ───────────────────────────────────────
+// Social crawlers (WhatsApp, Telegram, Facebook, Twitter/X, LinkedIn, etc.)
+// don't execute JavaScript — they only read the raw HTML.
+// When a bot requests /product/:id we fetch the product from DB and return
+// a minimal HTML shell with correct per-product OG tags so shared links
+// show the real product name, description, and image instead of the
+// generic "Coming Soon" tags baked into index.html.
+//
+// Real users (non-bot browsers) are passed through normally — Vite/React
+// serves them the SPA as usual via Vercel.
+
+const Product = require("./models/Product");
+
+const BOT_UA = /bot|crawler|spider|crawling|facebookexternalhit|whatsapp|telegrambot|twitterbot|linkedinbot|slackbot|discordbot|applebot|bingbot|googlebot/i;
+
+const CLIENT_ORIGIN = process.env.CLIENT_BASE_URL || "https://dilmart.et";
+
+app.get("/product/:id", async (req, res, next) => {
+  const ua = req.headers["user-agent"] || "";
+  const isBot = BOT_UA.test(ua);
+
+  // Real browser — only redirect if we're in production (request came via
+  // Vercel proxy). In local dev just pass through so the dev server works.
+  if (!isBot) {
+    const isProduction = process.env.NODE_ENV === "production";
+    if (isProduction) {
+      return res.redirect(302, `${CLIENT_ORIGIN}/product/${req.params.id}`);
+    }
+    return next();
+  }
+
+  // Bot / crawler — return a minimal HTML page with correct OG meta tags
+  try {
+    const product = await Product.findById(req.params.id).lean();
+
+    if (!product || product.status !== "active" || product.isDeleted) {
+      return res.redirect(302, CLIENT_ORIGIN);
+    }
+
+    const title       = product.name  || product.title || "DilMart Product";
+    const description = product.description
+      ? product.description.replace(/\n/g, " ").slice(0, 200)
+      : `Buy ${title} on DilMart — Ethiopia's marketplace.`;
+    const image       = (product.images && product.images[0]) || product.image || `${CLIENT_ORIGIN}/icons/icon-512x512.png`;
+    const url         = `${CLIENT_ORIGIN}/product/${product._id}`;
+    const price       = product.salePrice > 0 ? product.salePrice : product.price;
+    const priceStr    = price ? `ETB ${price.toLocaleString()} — ` : "";
+
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${title} | DilMart</title>
+  <meta name="description" content="${priceStr}${description}" />
+
+  <!-- Open Graph -->
+  <meta property="og:type"         content="product" />
+  <meta property="og:url"          content="${url}" />
+  <meta property="og:title"        content="${title} | DilMart" />
+  <meta property="og:description"  content="${priceStr}${description}" />
+  <meta property="og:image"        content="${image}" />
+  <meta property="og:image:width"  content="800" />
+  <meta property="og:image:height" content="800" />
+  <meta property="og:site_name"    content="DilMart" />
+  <meta property="og:locale"       content="en_ET" />
+
+  <!-- Twitter / X card -->
+  <meta name="twitter:card"        content="summary_large_image" />
+  <meta name="twitter:title"       content="${title} | DilMart" />
+  <meta name="twitter:description" content="${priceStr}${description}" />
+  <meta name="twitter:image"       content="${image}" />
+
+  <link rel="canonical" href="${url}" />
+</head>
+<body>
+  <a href="${url}">View ${title} on DilMart</a>
+</body>
+</html>`);
+  } catch (err) {
+    next(err);
+  }
+});
+
 httpServer.listen(PORT, () => console.log(`Server is now running on port ${PORT}`));
