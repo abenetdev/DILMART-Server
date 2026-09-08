@@ -1,11 +1,14 @@
 const rateLimit = require("express-rate-limit");
 
+const isDev = process.env.NODE_ENV !== "production";
+
 // ── Strict rate limiter for payment endpoints ─────────────────────────────
 const paymentRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5,
+  max: isDev ? 1000 : 5,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => isDev,          // completely skip in development
   handler: (req, res) => {
     res.status(429).json({
       success: false,
@@ -21,9 +24,10 @@ const paymentRateLimiter = rateLimit({
 // ── Moderate rate limiter for general API endpoints ───────────────────────
 const apiRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100,
+  max: isDev ? 10000 : 200,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => isDev,          // completely skip in development
   handler: (req, res) => {
     res.status(429).json({
       success: false,
@@ -39,9 +43,10 @@ const apiRateLimiter = rateLimit({
 // ── Strict rate limiter for authentication endpoints ──────────────────────
 const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10,
+  max: isDev ? 1000 : 10,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => isDev,          // completely skip in development
   handler: (req, res) => {
     res.status(429).json({
       success: false,
