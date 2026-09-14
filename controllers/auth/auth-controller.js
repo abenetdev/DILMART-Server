@@ -2,8 +2,10 @@ const bcrypt = require("bcryptjs");
 const jwt    = require("jsonwebtoken");
 const User   = require("../../models/User");
 const { sendOtpEmail, sendPasswordResetEmail } = require("../../helpers/emailService");
+const { clearRateLimit } = require("../../middleware/rateLimiter");
+const { ipKeyGenerator } = require("express-rate-limit");
 
-const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+const JWT_SECRET = process.env.JWT_SECRET;
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 // ── Helper: generate a 6-digit OTP ────────────────────────────────────────
@@ -190,6 +192,11 @@ const loginUser = async (req, res) => {
       JWT_SECRET,
       { expiresIn: "7d" }
     );
+
+    // Successful email/password login — clear any previous login rate-limit
+    // record for this IP so the user is not shown a countdown after logout.
+    // Only the "login" action is cleared; all other endpoints are unaffected.
+    clearRateLimit("login", ipKeyGenerator(req));
 
     const isProduction = process.env.NODE_ENV === "production";
     res.cookie("token", token, {

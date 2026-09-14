@@ -224,4 +224,78 @@ async function sendPasswordResetEmail(to, otp, userName) {
   }
 }
 
-module.exports = { sendOtpEmail, sendVendorWelcomeEmail, sendPasswordResetEmail };
+// ── Admin authentication OTP email ─────────────────────────────────────────
+// Sent during the admin multi-step login flow (step 1 → step 2 transition).
+// Uses a dark, high-security visual theme distinct from user-facing emails
+// so an admin can immediately recognise it as a privileged-access code.
+function adminOtpEmailHtml(otp, userName) {
+  return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin authentication code</title>
+</head>
+<body style="margin:0;padding:0;background:#0a0a0a;font-family:'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#0a0a0a;padding:40px 0;">
+    <tr>
+      <td align="center">
+        <table width="480" cellpadding="0" cellspacing="0" style="background:#111827;border-radius:16px;overflow:hidden;border:1px solid #1f2937;">
+          <tr>
+            <td style="background:linear-gradient(135deg,#1e3a5f,#1d4ed8);padding:36px 40px;text-align:center;">
+              <p style="color:rgba(255,255,255,.6);margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:2px;font-weight:600;">DilMart Admin Portal</p>
+              <h1 style="color:#ffffff;margin:0;font-size:22px;font-weight:800;letter-spacing:-.5px;">Authentication Required</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:36px 40px 32px;">
+              <p style="margin:0 0 8px;font-size:14px;color:#9ca3af;">Hi <strong style="color:#f3f4f6;">${userName || "Admin"}</strong>,</p>
+              <p style="margin:0 0 28px;font-size:14px;color:#6b7280;line-height:1.7;">
+                A sign-in attempt was made to the DilMart Admin Portal. Use the code below to continue.
+                It expires in <strong style="color:#93c5fd;">10 minutes</strong>.
+              </p>
+              <div style="background:#0f172a;border:1px solid #1e40af;border-radius:12px;padding:28px;text-align:center;margin-bottom:28px;">
+                <p style="margin:0 0 8px;font-size:11px;color:#60a5fa;text-transform:uppercase;letter-spacing:2px;font-weight:700;">Admin Verification Code</p>
+                <p style="margin:0;font-size:44px;font-weight:900;letter-spacing:14px;color:#bfdbfe;font-family:'Courier New',monospace;">${otp}</p>
+              </div>
+              <div style="background:#1c1917;border:1px solid #292524;border-radius:8px;padding:14px;margin-bottom:24px;">
+                <p style="margin:0;font-size:12px;color:#a8a29e;line-height:1.6;">
+                  ⚠️ <strong style="color:#fbbf24;">Security notice:</strong> If you did not attempt to sign in to the Admin Portal,
+                  your credentials may be compromised. Change your password immediately.
+                </p>
+              </div>
+              <p style="margin:0;font-size:12px;color:#4b5563;line-height:1.6;">
+                Never share this code with anyone — DilMart staff will never ask for it.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#0d1117;border-top:1px solid #1f2937;padding:18px 40px;text-align:center;">
+              <p style="margin:0;font-size:11px;color:#4b5563;">
+                © ${new Date().getFullYear()} DilMart · Restricted access — authorised personnel only
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+async function sendAdminOtpEmail(to, otp, userName) {
+  const { error } = await resend.emails.send({
+    from:    FROM_ADDRESS,
+    to,
+    subject: `[Admin] ${otp} — DilMart authentication code`,
+    html:    adminOtpEmailHtml(otp, userName),
+  });
+
+  if (error) {
+    throw new Error(error.message || "Resend API error");
+  }
+}
+
+module.exports = { sendOtpEmail, sendVendorWelcomeEmail, sendPasswordResetEmail, sendAdminOtpEmail };

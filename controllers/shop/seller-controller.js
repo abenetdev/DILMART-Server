@@ -4,7 +4,7 @@ const SellerApplication     = require("../../models/SellerApplication");
 const User                  = require("../../models/User");
 const Store                 = require("../../models/Store");
 
-const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+const JWT_SECRET = process.env.JWT_SECRET;
 
 // Helper: upload a buffer to Cloudinary
 const uploadToCloudinary = (buffer, mimetype) => {

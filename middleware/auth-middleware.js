@@ -1,7 +1,7 @@
 const jwt    = require("jsonwebtoken");
 const User   = require("../models/User");
 
-const JWT_SECRET = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+const JWT_SECRET = process.env.JWT_SECRET;
 
 const userMiddleware = async (req, res, next) => {
   // Read token from Authorization header first (works in all browsers + incognito),
@@ -54,7 +54,30 @@ const adminMiddleware = async (req, res, next) => {
       return res.status(403).json({ success: false, message: "Admin access required" });
     }
     const userId = decoded.id || decoded._id;
-    req.user = { ...decoded, id: userId ? userId.toString() : undefined };
+
+    // DB lookup — validates accountStatus, tokenVersion, and confirms role is
+    // still "admin" in the database (not just in the JWT payload).
+    // This closes the gap where a deactivated admin or a session invalidated
+    // by a password/second-password change would otherwise still be accepted
+    // until the 8-hour JWT expiry.
+    const user = await User.findById(userId)
+      .select("accountStatus tokenVersion role")
+      .lean();
+
+    if (!user) {
+      return res.status(401).json({ success: false, message: "Unauthorised user!" });
+    }
+    if (user.role !== "admin") {
+      return res.status(403).json({ success: false, message: "Admin access required" });
+    }
+    if (user.accountStatus === "deactivated" || user.accountStatus === "deleted") {
+      return res.status(401).json({ success: false, message: "Your account has been suspended." });
+    }
+    if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      return res.status(401).json({ success: false, message: "Session expired. Please log in again." });
+    }
+
+    req.user = { ...decoded, id: userId ? userId.toString() : undefined, role: "admin" };
     next();
   } catch {
     res.status(401).json({ success: false, message: "Unauthorised user!" });

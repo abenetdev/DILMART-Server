@@ -11,8 +11,10 @@
 const jwt  = require("jsonwebtoken");
 const User = require("../../models/User");
 const { verifyGoogleToken } = require("../../helpers/googleAuth");
+const { clearRateLimit }    = require("../../middleware/rateLimiter");
+const { ipKeyGenerator }    = require("express-rate-limit");
 
-const JWT_SECRET   = process.env.JWT_SECRET || "CLIENT_SECRET_KEY";
+const JWT_SECRET   = process.env.JWT_SECRET;
 const IS_PROD      = process.env.NODE_ENV === "production";
 
 /**
@@ -120,6 +122,11 @@ const googleAuth = async (req, res) => {
       JWT_SECRET,
       { expiresIn: "7d" }
     );
+
+    // Successful Google authentication — clear any previous login rate-limit
+    // record for this IP so the user is not shown a countdown after logout.
+    // Only the "login" action is cleared; all other endpoints are unaffected.
+    clearRateLimit("login", ipKeyGenerator(req));
 
     res.cookie("token", token, {
       httpOnly: true,

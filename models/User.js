@@ -51,6 +51,17 @@ const UserSchema = new mongoose.Schema({
   pwResetOtpExpiresAt: { type: Date,    default: null },
   pwResetOtpUsed:      { type: Boolean, default: false },
 
+  // ── Admin multi-step authentication ────────────────────────────────────
+  // secondPasswordHash — admin-only second factor, stored as bcrypt hash.
+  // null means the admin has not yet configured a second password.
+  secondPasswordHash:  { type: String, default: null },
+
+  // adminOtp / adminOtpExpiresAt — short-lived OTP issued during step 1
+  // of the admin login flow (email+password → OTP → second password).
+  // Kept separate from the user-facing OTP fields so the flows never collide.
+  adminOtp:            { type: String, default: null },
+  adminOtpExpiresAt:   { type: Date,   default: null },
+
 }, { timestamps: true });
 
 module.exports = mongoose.model("User", UserSchema);

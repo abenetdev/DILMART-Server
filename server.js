@@ -113,6 +113,7 @@ app.use(
       "Cache-Control",
       "Expires",
       "Pragma",
+      "X-Admin-Challenge",   // required for admin multi-step auth challenge tokens
     ],
     credentials: true,
   })
