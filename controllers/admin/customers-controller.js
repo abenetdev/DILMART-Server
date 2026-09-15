@@ -33,16 +33,17 @@ const getAllCustomers = async (req, res) => {
       limit     = 20,
     } = req.query;
 
+    const pageNum  = Math.max(1, parseInt(page, 10)  || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+    const skip     = (pageNum - 1) * limitNum;
+
     // ── Base query: only customers ─────────────────────────────────────────
     const query = { role: "user" };
 
     // Search
     if (search.trim()) {
       const re = new RegExp(search.trim(), "i");
-      query.$or = [
-        { userName: re },
-        { email: re },
-      ];
+      query.$or = [{ userName: re }, { email: re }];
     }
 
     // Account status filter
@@ -56,17 +57,44 @@ const getAllCustomers = async (req, res) => {
     if (verified === "verified")   query.isEmailVerified = true;
     if (verified === "unverified") query.isEmailVerified = false;
 
-    const skip  = (parseInt(page) - 1) * parseInt(limit);
-    const total = await User.countDocuments(query);
-    const users = await User.find(query)
-      .select("-password -otp -otpExpiresAt")
-      .sort({ createdAt: -1 })
-      .lean();
+    // Sort map for DB-level sorting (used when activity filter is "all")
+    const dbSortMap = {
+      newest: { createdAt: -1 },
+      oldest: { createdAt:  1 },
+    };
+    const dbSort = dbSortMap[sort] || { createdAt: -1 };
+
+    // ── Activity filters require order-count enrichment before we can filter ─
+    // For those cases we fetch all matching users, enrich, filter, sort, then
+    // slice in memory. For the common "all" case we push skip/limit to MongoDB.
+    const needsEnrichmentFilter = ["with-orders", "without-orders", "most-spent",
+      "least-spent", "most-orders", "least-orders"].includes(activity) ||
+      ["most-spent", "least-spent", "most-orders", "least-orders"].includes(sort);
+
+    let users;
+    let filteredTotal;
+
+    if (needsEnrichmentFilter || activity !== "all") {
+      // Fetch all matching users (no skip/limit yet) then enrich + filter
+      users = await User.find(query)
+        .select("-password -otp -otpExpiresAt")
+        .sort(dbSort)
+        .lean();
+    } else {
+      // Fast path: DB-level pagination for the common case
+      filteredTotal = await User.countDocuments(query);
+      users = await User.find(query)
+        .select("-password -otp -otpExpiresAt")
+        .sort(dbSort)
+        .skip(skip)
+        .limit(limitNum)
+        .lean();
+    }
 
     const userIds    = users.map((u) => u._id);
     const userIdStrs = users.map((u) => u._id.toString());
 
-    // Aggregate order stats per user
+    // Aggregate order stats per user (only for the fetched batch)
     const orderAgg = await Order.aggregate([
       { $match: { userId: { $in: userIds } } },
       { $group: {
@@ -80,7 +108,7 @@ const getAllCustomers = async (req, res) => {
     const orderMap = {};
     orderAgg.forEach((o) => { orderMap[o._id.toString()] = o; });
 
-    // Get phone numbers from first address per user
+    // Get phone numbers from first address per user (batch)
     const addresses = await Address.find({ userId: { $in: userIdStrs } })
       .sort({ createdAt: 1 })
       .lean();
@@ -115,19 +143,22 @@ const getAllCustomers = async (req, res) => {
       rows = rows.filter((r) => new Date(r.createdAt) >= monthAgo);
     }
 
-    // Sort
+    // Sort (for enrichment-dependent sorts)
     const sortFns = {
-      newest:       (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
-      oldest:       (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
-      "most-spent": (a, b) => b.totalSpent - a.totalSpent,
-      "least-spent":(a, b) => a.totalSpent - b.totalSpent,
-      "most-orders":(a, b) => b.totalOrders - a.totalOrders,
-      "least-orders":(a,b) => a.totalOrders - b.totalOrders,
+      newest:        (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
+      oldest:        (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
+      "most-spent":  (a, b) => b.totalSpent - a.totalSpent,
+      "least-spent": (a, b) => a.totalSpent - b.totalSpent,
+      "most-orders": (a, b) => b.totalOrders - a.totalOrders,
+      "least-orders":(a, b) => a.totalOrders - b.totalOrders,
     };
-    if (sortFns[sort]) rows.sort(sortFns[sort]);
+    if (needsEnrichmentFilter || activity !== "all") {
+      if (sortFns[sort]) rows.sort(sortFns[sort]);
+      filteredTotal = rows.length;
+      rows = rows.slice(skip, skip + limitNum);
+    }
 
-    const filteredTotal = rows.length;
-    const paginated     = rows.slice(skip, skip + parseInt(limit));
+    const hasNextPage = skip + rows.length < filteredTotal;
 
     // ── Summary stats ──────────────────────────────────────────────────────
     const [totalCustomers, todayCount, monthCount, verifiedCount] = await Promise.all([
@@ -146,13 +177,11 @@ const getAllCustomers = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: paginated,
-      pagination: {
-        total: filteredTotal,
-        page:  parseInt(page),
-        limit: parseInt(limit),
-        pages: Math.ceil(filteredTotal / parseInt(limit)),
-      },
+      data: rows,
+      totalCount: filteredTotal,
+      page:  pageNum,
+      limit: limitNum,
+      hasNextPage,
       stats: {
         totalCustomers,
         todayCount,

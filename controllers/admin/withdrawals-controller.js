@@ -38,6 +38,10 @@ const getAllWithdrawals = async (req, res) => {
   try {
     const { status, search } = req.query;
 
+    const page  = Math.max(1, parseInt(req.query.page,  10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const skip  = (page - 1) * limit;
+
     const query = {};
     if (status && status !== "all") query.status = status.toUpperCase();
 
@@ -63,14 +67,22 @@ const getAllWithdrawals = async (req, res) => {
       );
     }
 
-    const vendorIds = [...new Set(withdrawals.map((w) => w.vendorId))];
+    const totalCount  = withdrawals.length;
+    const paged       = withdrawals.slice(skip, skip + limit);
+    const hasNextPage = skip + paged.length < totalCount;
+
+    const vendorIds = [...new Set(paged.map((w) => w.vendorId))];
     const { vendorMap, storeMap } = await loadVendorStoreMaps(vendorIds);
-    const rows = enrichWithdrawals(withdrawals, vendorMap, storeMap);
+    const rows = enrichWithdrawals(paged, vendorMap, storeMap);
 
     res.status(200).json({
       success: true,
-      data: rows,
+      data:  rows,
       count: rows.length,
+      totalCount,
+      page,
+      limit,
+      hasNextPage,
     });
   } catch (e) {
     console.error("getAllWithdrawals:", e);

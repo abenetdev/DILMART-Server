@@ -118,6 +118,10 @@ const getAllVendors = async (req, res) => {
   try {
     const { search, storeStatus = "all" } = req.query;
 
+    const page  = Math.max(1, parseInt(req.query.page,  10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const skip  = (page - 1) * limit;
+
     const vendorQuery = { role: "vendor" };
     if (search?.trim()) {
       const regex = new RegExp(search.trim(), "i");
@@ -153,10 +157,18 @@ const getAllVendors = async (req, res) => {
       rows = rows.filter((v) => !v.store);
     }
 
+    const totalCount  = rows.length;
+    const paged       = rows.slice(skip, skip + limit);
+    const hasNextPage = skip + paged.length < totalCount;
+
     res.status(200).json({
       success: true,
-      data: rows,
-      count: rows.length,
+      data:        paged,
+      count:       paged.length,
+      totalCount,
+      page,
+      limit,
+      hasNextPage,
     });
   } catch (e) {
     console.error("getAllVendors:", e);

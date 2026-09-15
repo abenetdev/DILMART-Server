@@ -148,6 +148,13 @@ const getAllOrdersOfAllUsers = async (req, res) => {
   try {
     const { status, paymentStatus, search, escrowPending, awaitingCustomer } = req.query;
 
+    // Pagination — page is 1-indexed, limit defaults to 20.
+    // Pagination is applied AFTER grouping because sub-orders must be assembled
+    // into checkout groups before we can paginate them meaningfully.
+    const page  = Math.max(1, parseInt(req.query.page,  10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const skip  = (page - 1) * limit;
+
     // Build base query — filters apply at the sub-order level
     const query = {};
     if (status && status !== "all")        query.orderStatus  = status;
@@ -213,7 +220,20 @@ const getAllOrdersOfAllUsers = async (req, res) => {
     // Sort by most recent order date
     groups.sort((a, b) => new Date(b.orderDate) - new Date(a.orderDate));
 
-    res.status(200).json({ success: true, data: groups, count: groups.length });
+    // Paginate the fully assembled + filtered + sorted groups in memory
+    const totalCount  = groups.length;
+    const paged       = groups.slice(skip, skip + limit);
+    const hasNextPage = skip + paged.length < totalCount;
+
+    res.status(200).json({
+      success: true,
+      data:        paged,
+      count:       paged.length,
+      totalCount,
+      page,
+      limit,
+      hasNextPage,
+    });
   } catch (e) {
     console.error("getAllOrdersOfAllUsers:", e);
     res.status(500).json({ success: false, message: "Server error", error: e.message });
