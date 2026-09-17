@@ -184,13 +184,11 @@ app.get("/product/:id", async (req, res, next) => {
   const ua = req.headers["user-agent"] || "";
   const isBot = BOT_UA.test(ua);
 
-  // Real browser — only redirect if we're in production (request came via
-  // Vercel proxy). In local dev just pass through so the dev server works.
+  // Real browser — the React SPA handles /product/:id client-side.
+  // Never redirect here; just fall through so Vercel/the proxy can serve
+  // the frontend. Redirecting would cause an infinite loop in production
+  // when the frontend and backend share the same domain.
   if (!isBot) {
-    const isProduction = process.env.NODE_ENV === "production";
-    if (isProduction) {
-      return res.redirect(302, `${CLIENT_ORIGIN}/product/${req.params.id}`);
-    }
     return next();
   }
 
