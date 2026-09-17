@@ -184,12 +184,12 @@ app.get("/product/:id", async (req, res, next) => {
   const ua = req.headers["user-agent"] || "";
   const isBot = BOT_UA.test(ua);
 
-  // Real browser — the React SPA handles /product/:id client-side.
-  // Never redirect here; just fall through so Vercel/the proxy can serve
-  // the frontend. Redirecting would cause an infinite loop in production
-  // when the frontend and backend share the same domain.
+  // Real browser — redirect to the frontend SPA which handles this route
+  // via React Router. This only triggers when someone hits the backend URL
+  // directly (e.g. via a shared OG link that points to the backend).
+  // Vercel no longer proxies /product/:id to us, so there is no redirect loop.
   if (!isBot) {
-    return next();
+    return res.redirect(302, `${CLIENT_ORIGIN}/product/${req.params.id}`);
   }
 
   // Bot / crawler — return a minimal HTML page with correct OG meta tags
