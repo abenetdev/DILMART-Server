@@ -288,4 +288,145 @@ app.get("/product/:id", async (req, res, next) => {
   }
 });
 
+// ── Store OG support ───────────────────────────────────────────────────────
+
+const Store = require("./models/Store");
+
+/**
+ * Deterministic hue from a string — same slug always produces the same color.
+ * Returns an hsl() CSS color string with good saturation/lightness for avatars.
+ */
+function slugToHslColor(str) {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = str.charCodeAt(i) + ((hash << 5) - hash);
+    hash |= 0; // convert to 32-bit int
+  }
+  const hue = Math.abs(hash) % 360;
+  return `hsl(${hue}, 55%, 40%)`;
+}
+
+/**
+ * GET /store-avatar/:slug
+ * Returns a deterministic SVG letter-avatar for stores without a logo.
+ * The background colour is derived from the slug so it's always the same.
+ * Cached aggressively — immutable for a given slug+letter combination.
+ */
+app.get("/store-avatar/:slug", async (req, res) => {
+  const { slug } = req.params;
+
+  // Validate slug
+  if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
+    return res.status(400).send("Invalid slug");
+  }
+
+  try {
+    // Try to get the real store name for a better first letter
+    const store = await Store.findOne({ slug }).select("storeName").lean();
+    const letter = (store?.storeName?.[0] || slug[0]).toUpperCase();
+    const bg     = slugToHslColor(slug);
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <rect width="200" height="200" rx="0" fill="${bg}"/>
+  <text
+    x="100" y="100"
+    dominant-baseline="central"
+    text-anchor="middle"
+    font-family="system-ui, -apple-system, Arial, sans-serif"
+    font-size="100"
+    font-weight="700"
+    fill="white"
+  >${letter}</text>
+</svg>`;
+
+    res
+      .setHeader("Content-Type", "image/svg+xml")
+      .setHeader("Cache-Control", "public, max-age=86400, immutable")
+      .send(svg);
+  } catch (err) {
+    // Fallback: plain grey avatar with "S"
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <rect width="200" height="200" fill="#6b7280"/>
+  <text x="100" y="100" dominant-baseline="central" text-anchor="middle"
+    font-family="Arial, sans-serif" font-size="100" font-weight="700" fill="white">S</text>
+</svg>`;
+    res.setHeader("Content-Type", "image/svg+xml").send(svg);
+  }
+});
+
+// ── /store/:slug — store OG handler ───────────────────────────────────────
+// Bots get OG HTML with the store's name, image, and description.
+// Real browsers are redirected to the Vercel frontend (SPA handles the route).
+app.get("/store/:slug", async (req, res, next) => {
+  const { slug } = req.params;
+  const ua       = req.headers["user-agent"] || "";
+  const isBot    = BOT_UA.test(ua);
+
+  // Basic slug validation
+  if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
+    return res.redirect(302, CLIENT_ORIGIN);
+  }
+
+  if (!isBot) {
+    // Real browser — SPA handles /store/:slug via React Router
+    return res.redirect(302, `${CLIENT_ORIGIN}/store/${slug}`);
+  }
+
+  // Bot — build and return OG HTML
+  try {
+    const store = await Store.findOne({ slug, status: "active" })
+      .select("storeName slug logo description businessCategory city primaryColor")
+      .lean();
+
+    if (!store) return res.redirect(302, `${CLIENT_ORIGIN}/stores`);
+
+    const canonicalUrl  = `${CLIENT_ORIGIN}/store/${slug}`;
+
+    const title       = store.storeName || "DilMart Store";
+    const description = store.description
+      ? store.description.replace(/\n/g, " ").slice(0, 200)
+      : `Shop products from ${title} on DilMart.`;
+
+    // Use store logo if available; fall back to the generated SVG avatar served
+    // from this same server — a real fetchable URL that crawlers can download.
+    const image = store.logo
+      ? store.logo
+      : `${process.env.SERVER_URL || `https://dilmart-server.onrender.com`}/store-avatar/${slug}`;
+
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${title} | DilMart</title>
+  <meta name="description" content="${description}" />
+
+  <!-- Open Graph -->
+  <meta property="og:type"         content="website" />
+  <meta property="og:url"          content="${canonicalUrl}" />
+  <meta property="og:title"        content="${title} | DilMart" />
+  <meta property="og:description"  content="${description}" />
+  <meta property="og:image"        content="${image}" />
+  <meta property="og:image:width"  content="200" />
+  <meta property="og:image:height" content="200" />
+  <meta property="og:site_name"    content="DilMart" />
+  <meta property="og:locale"       content="en_ET" />
+
+  <!-- Twitter / X card -->
+  <meta name="twitter:card"        content="summary" />
+  <meta name="twitter:title"       content="${title} | DilMart" />
+  <meta name="twitter:description" content="${description}" />
+  <meta name="twitter:image"       content="${image}" />
+
+  <link rel="canonical" href="${canonicalUrl}" />
+</head>
+<body>
+  <a href="${canonicalUrl}">Visit ${title} on DilMart</a>
+</body>
+</html>`);
+  } catch (err) {
+    next(err);
+  }
+});
+
 httpServer.listen(PORT, () => console.log(`Server is now running on port ${PORT}`));
