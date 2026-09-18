@@ -185,8 +185,9 @@ function sendProductOgHtml(res, product, canonicalUrl) {
   const description = product.description
     ? product.description.replace(/\n/g, " ").slice(0, 200)
     : `Buy ${title} on DilMart — Ethiopia's marketplace.`;
-  const image       = (product.images && product.images[0]) || product.image
+  const rawImage    = (product.images && product.images[0]) || product.image
     || `${CLIENT_ORIGIN}/icons/icon-512x512.png`;
+  const image       = rawImage.replace(/^http:\/\//, "https://");
   const price       = product.salePrice > 0 ? product.salePrice : product.price;
   const priceStr    = price ? `ETB ${price.toLocaleString()} — ` : "";
 
