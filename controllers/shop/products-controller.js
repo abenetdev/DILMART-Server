@@ -121,10 +121,75 @@ function normaliseProduct(p) {
     // stock / totalStock
     totalStock: p.stock !== undefined ? p.stock : (p.totalStock || 0),
     stock:      p.stock !== undefined ? p.stock : (p.totalStock || 0),
+    // always expose slug (may be null for legacy products not yet migrated)
+    slug:       p.slug || null,
   };
 }
 
 // ── GET /api/shop/products/super-deals ────────────────────────────────────
+// Look up a product by its public URL slug.
+// Returns the same shape as getProductDetails so the frontend can reuse
+// the same Redux state and component without any extra handling.
+const getProductDetailsBySlug = async (req, res) => {
+  try {
+    const { slug } = req.params;
+
+    // Basic slug validation — only lowercase letters, numbers and hyphens
+    if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
+      return res.status(404).json({ success: false, message: "Product not found!" });
+    }
+
+    const product = await Product.findOne({
+      slug,
+      status:      "active",
+      adminStatus: { $ne: "unpublished" },
+      isDeleted:   { $ne: true },
+    }).lean();
+
+    if (!product) {
+      return res.status(404).json({ success: false, message: "Product not found!" });
+    }
+
+    let store = null;
+    if (product.storeId) {
+      store = await Store.findOne({ ownerId: product.storeId })
+        .select("storeName slug logo businessCategory description status")
+        .lean();
+      if (store?.status !== "active") store = null;
+    }
+
+    const relatedProducts = await Product.find({
+      _id:         { $ne: product._id },
+      status:      "active",
+      adminStatus: { $ne: "unpublished" },
+      isDeleted:   { $ne: true },
+      category:    product.category,
+    })
+      .sort({ createdAt: -1 })
+      .limit(4)
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      data: {
+        ...normaliseProduct(product),
+        store: store
+          ? {
+              storeName:        store.storeName,
+              slug:             store.slug,
+              logo:             store.logo,
+              businessCategory: store.businessCategory,
+              description:      store.description,
+            }
+          : null,
+        relatedProducts: relatedProducts.map(normaliseProduct),
+      },
+    });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ success: false, message: "Some error occured" });
+  }
+};
 async function getSuperDeals(req, res) {
   try {
     const now = new Date();
@@ -173,4 +238,4 @@ async function getSuperDeals(req, res) {
   }
 }
 
-module.exports = { getFilteredProducts, getProductDetails, normaliseProduct, getSuperDeals };
+module.exports = { getFilteredProducts, getProductDetails, getProductDetailsBySlug, normaliseProduct, getSuperDeals };

@@ -166,13 +166,12 @@ app.use("/api/common/feature", commonFeatureRouter);
 // ── Bot / crawler OG meta injection ───────────────────────────────────────
 // Social crawlers (WhatsApp, Telegram, Facebook, Twitter/X, LinkedIn, etc.)
 // don't execute JavaScript — they only read the raw HTML.
-// When a bot requests /product/:id we fetch the product from DB and return
-// a minimal HTML shell with correct per-product OG tags so shared links
-// show the real product name, description, and image instead of the
-// generic "Coming Soon" tags baked into index.html.
 //
-// Real users (non-bot browsers) are passed through normally — Vite/React
-// serves them the SPA as usual via Vercel.
+// /p/:slug  — primary public product URL (slug-based, clean)
+// /product/:id — legacy URL, kept for backward compat
+//
+// For bots: fetch product from DB → return minimal HTML with OG tags
+// For real browsers: redirect to the correct frontend SPA URL
 
 const Product = require("./models/Product");
 
@@ -180,37 +179,19 @@ const BOT_UA = /bot|crawler|spider|crawling|facebookexternalhit|whatsapp|telegra
 
 const CLIENT_ORIGIN = process.env.CLIENT_BASE_URL || "https://dilmart.et";
 
-app.get("/product/:id", async (req, res, next) => {
-  const ua = req.headers["user-agent"] || "";
-  const isBot = BOT_UA.test(ua);
+/** Build and send the OG HTML response for a product. */
+function sendProductOgHtml(res, product, canonicalUrl) {
+  const title       = product.name || product.title || "DilMart Product";
+  const description = product.description
+    ? product.description.replace(/\n/g, " ").slice(0, 200)
+    : `Buy ${title} on DilMart — Ethiopia's marketplace.`;
+  const image       = (product.images && product.images[0]) || product.image
+    || `${CLIENT_ORIGIN}/icons/icon-512x512.png`;
+  const price       = product.salePrice > 0 ? product.salePrice : product.price;
+  const priceStr    = price ? `ETB ${price.toLocaleString()} — ` : "";
 
-  // Real browser — redirect to the frontend SPA which handles this route
-  // via React Router. This only triggers when someone hits the backend URL
-  // directly (e.g. via a shared OG link that points to the backend).
-  // Vercel no longer proxies /product/:id to us, so there is no redirect loop.
-  if (!isBot) {
-    return res.redirect(302, `${CLIENT_ORIGIN}/product/${req.params.id}`);
-  }
-
-  // Bot / crawler — return a minimal HTML page with correct OG meta tags
-  try {
-    const product = await Product.findById(req.params.id).lean();
-
-    if (!product || product.status !== "active" || product.isDeleted) {
-      return res.redirect(302, CLIENT_ORIGIN);
-    }
-
-    const title       = product.name  || product.title || "DilMart Product";
-    const description = product.description
-      ? product.description.replace(/\n/g, " ").slice(0, 200)
-      : `Buy ${title} on DilMart — Ethiopia's marketplace.`;
-    const image       = (product.images && product.images[0]) || product.image || `${CLIENT_ORIGIN}/icons/icon-512x512.png`;
-    const url         = `${CLIENT_ORIGIN}/product/${product._id}`;
-    const price       = product.salePrice > 0 ? product.salePrice : product.price;
-    const priceStr    = price ? `ETB ${price.toLocaleString()} — ` : "";
-
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.send(`<!doctype html>
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.send(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -219,7 +200,7 @@ app.get("/product/:id", async (req, res, next) => {
 
   <!-- Open Graph -->
   <meta property="og:type"         content="product" />
-  <meta property="og:url"          content="${url}" />
+  <meta property="og:url"          content="${canonicalUrl}" />
   <meta property="og:title"        content="${title} | DilMart" />
   <meta property="og:description"  content="${priceStr}${description}" />
   <meta property="og:image"        content="${image}" />
@@ -234,12 +215,74 @@ app.get("/product/:id", async (req, res, next) => {
   <meta name="twitter:description" content="${priceStr}${description}" />
   <meta name="twitter:image"       content="${image}" />
 
-  <link rel="canonical" href="${url}" />
+  <link rel="canonical" href="${canonicalUrl}" />
 </head>
 <body>
-  <a href="${url}">View ${title} on DilMart</a>
+  <a href="${canonicalUrl}">View ${title} on DilMart</a>
 </body>
 </html>`);
+}
+
+// ── /p/:slug — primary clean product URL ──────────────────────────────────
+app.get("/p/:slug", async (req, res, next) => {
+  const { slug } = req.params;
+  const ua       = req.headers["user-agent"] || "";
+  const isBot    = BOT_UA.test(ua);
+
+  // Validate slug format
+  if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
+    return res.redirect(302, CLIENT_ORIGIN);
+  }
+
+  if (!isBot) {
+    // Real browser — redirect to the Vercel SPA; React Router renders the page
+    return res.redirect(302, `${CLIENT_ORIGIN}/p/${slug}`);
+  }
+
+  // Bot — serve OG HTML
+  try {
+    const product = await Product.findOne({
+      slug,
+      status:      "active",
+      isDeleted:   { $ne: true },
+    }).lean();
+
+    if (!product) return res.redirect(302, CLIENT_ORIGIN);
+
+    const canonicalUrl = `${CLIENT_ORIGIN}/p/${slug}`;
+    sendProductOgHtml(res, product, canonicalUrl);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ── /product/:id — legacy URL, kept for backward compat ───────────────────
+// Real browsers are redirected to /p/:slug (clean URL).
+// Bots still get OG HTML so old shared links keep their previews.
+app.get("/product/:id", async (req, res, next) => {
+  const ua    = req.headers["user-agent"] || "";
+  const isBot = BOT_UA.test(ua);
+
+  try {
+    const product = await Product.findById(req.params.id).lean();
+
+    if (!product || product.status !== "active" || product.isDeleted) {
+      return res.redirect(302, CLIENT_ORIGIN);
+    }
+
+    // Prefer the clean slug URL; fall back to the id-based URL if no slug yet
+    const targetPath = product.slug
+      ? `/p/${product.slug}`
+      : `/product/${product._id}`;
+
+    if (!isBot) {
+      // Real browser — send to the clean frontend URL
+      return res.redirect(301, `${CLIENT_ORIGIN}${targetPath}`);
+    }
+
+    // Bot — serve OG HTML with canonical pointing at the clean URL
+    const canonicalUrl = `${CLIENT_ORIGIN}${targetPath}`;
+    sendProductOgHtml(res, product, canonicalUrl);
   } catch (err) {
     next(err);
   }
