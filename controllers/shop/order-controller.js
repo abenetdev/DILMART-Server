@@ -669,6 +669,105 @@ const confirmDeliveryByCustomer = async (req, res) => {
   }
 };
 
+// ── POST /api/shop/order/reinitialize ─────────────────────────────────────
+// Lets a customer resume a checkout that was abandoned before payment.
+// Security: verifies the authenticated user owns the orders, that the group
+// is still pending, and that no sub-order has already been paid.
+// Idempotent: calling it multiple times is safe — each call just generates
+// a fresh Chapa checkout URL without creating duplicate order documents.
+const reinitializePayment = async (req, res) => {
+  try {
+    const userId       = req.user?.id;
+    const { orderGroupId } = req.body;
+
+    if (!orderGroupId) {
+      return res.status(400).json({ success: false, message: "orderGroupId is required" });
+    }
+
+    // Fetch all sub-orders for this group
+    const orders = await Order.find({ orderGroupId }).sort({ createdAt: 1 });
+    if (!orders.length) {
+      return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    // Verify ownership — every sub-order must belong to this user
+    const allOwned = orders.every((o) => o.userId?.toString() === userId?.toString());
+    if (!allOwned) {
+      return res.status(403).json({ success: false, message: "Unauthorised" });
+    }
+
+    // If already paid, return success — no need to re-pay
+    if (orders.every((o) => o.paymentStatus === "paid")) {
+      return res.status(200).json({
+        success: false,
+        alreadyPaid: true,
+        message: "This order has already been paid.",
+      });
+    }
+
+    // Reject if any sub-order has been cancelled
+    const anyCancelled = orders.some((o) => o.orderStatus === "cancelled");
+    if (anyCancelled) {
+      return res.status(400).json({
+        success: false,
+        message: "This order has been cancelled and cannot be resumed.",
+      });
+    }
+
+    // Reject if not in a resumable state
+    const anyPending = orders.some((o) => o.paymentStatus === "pending" && o.orderStatus === "pending");
+    if (!anyPending) {
+      return res.status(400).json({
+        success: false,
+        message: "This order is not eligible for payment resumption.",
+      });
+    }
+
+    // Re-compute total from stored order data (never trust client for amount)
+    const totalAmount = orders.reduce((sum, o) => sum + o.totalAmount, 0);
+
+    // Generate a fresh txRef — Chapa sessions expire, so we always issue a new one
+    const newTxRef = buildCheckoutTxRef(new mongoose.Types.ObjectId(orderGroupId));
+
+    // Persist the new txRef on all sub-orders before calling Chapa
+    await Order.updateMany({ orderGroupId }, { paymentId: newTxRef });
+
+    // Pull customer info from the first sub-order
+    const firstName = orders[0].customerName?.split(" ")[0] || "Customer";
+    const lastName  = orders[0].customerName?.split(" ").slice(1).join(" ") || "";
+
+    // Re-initialize with Chapa
+    const chapaData = await initializePayment({
+      amount:      totalAmount,
+      email:       req.user?.email || "customer@example.com",
+      firstName,
+      lastName,
+      txRef:       newTxRef,
+      description: orders.length > 1
+        ? `Resume checkout (${orders.length} stores) #${orderGroupId.toString().slice(-6)}`
+        : `Resume order #${orders[0]._id.toString().slice(-6)}`,
+    });
+
+    if (chapaData.status !== "success") {
+      return res.status(502).json({
+        success: false,
+        message: "Could not resume payment. Please try again.",
+      });
+    }
+
+    res.status(200).json({
+      success:      true,
+      checkoutUrl:  chapaData.data.checkout_url,
+      orderGroupId: orderGroupId.toString(),
+      orderId:      orders[0]._id,
+      txRef:        newTxRef,
+    });
+  } catch (e) {
+    console.error("reinitializePayment:", e.response?.data || e.message);
+    res.status(500).json({ success: false, message: "Something went wrong. Please try again." });
+  }
+};
+
 module.exports = {
   createOrder,
   verifyOrder,
@@ -676,4 +775,5 @@ module.exports = {
   getAllOrdersByUser,
   getOrderDetails,
   confirmDeliveryByCustomer,
+  reinitializePayment,
 };

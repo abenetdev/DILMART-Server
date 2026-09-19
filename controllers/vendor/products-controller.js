@@ -74,6 +74,23 @@ const addProduct = async (req, res) => {
       });
     }
 
+    const numPrice     = Number(price);
+    const numSalePrice = Number(salePrice) || 0;
+    const numStock     = Number(stock);
+
+    if (isNaN(numPrice) || numPrice <= 0) {
+      return res.status(400).json({ success: false, message: "Price must be greater than 0." });
+    }
+    if (numSalePrice !== 0 && (isNaN(numSalePrice) || numSalePrice <= 0)) {
+      return res.status(400).json({ success: false, message: "Sales price must be greater than 0." });
+    }
+    if (numSalePrice > 0 && numSalePrice >= numPrice) {
+      return res.status(400).json({ success: false, message: "Sales price must be less than the regular price." });
+    }
+    if (isNaN(numStock) || numStock < 0) {
+      return res.status(400).json({ success: false, message: "Stock cannot be negative." });
+    }
+
     const newProduct = new Product({
       storeId:    vendorId,
       name,
@@ -184,6 +201,20 @@ const editProduct = async (req, res) => {
     if (warrantyDetails  !== undefined) product.warrantyDetails  = warrantyDetails;
     if (hasSize !== undefined) product.hasSize = hasSize;
     if (sizes   !== undefined) product.sizes   = Array.isArray(sizes) ? sizes : [];
+
+    // Validate resolved numeric fields before saving
+    if (isNaN(product.price) || product.price <= 0) {
+      return res.status(400).json({ success: false, message: "Price must be greater than 0." });
+    }
+    if (product.salePrice !== 0 && (isNaN(product.salePrice) || product.salePrice <= 0)) {
+      return res.status(400).json({ success: false, message: "Sales price must be greater than 0." });
+    }
+    if (product.salePrice > 0 && product.salePrice >= product.price) {
+      return res.status(400).json({ success: false, message: "Sales price must be less than the regular price." });
+    }
+    if (isNaN(product.stock) || product.stock < 0) {
+      return res.status(400).json({ success: false, message: "Stock cannot be negative." });
+    }
 
     // keep legacy fields in sync
     product.title      = product.name;
