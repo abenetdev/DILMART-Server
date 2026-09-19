@@ -91,6 +91,13 @@ const addProduct = async (req, res) => {
       return res.status(400).json({ success: false, message: "Stock cannot be negative." });
     }
 
+    // If condition was sent as an empty string (placeholder), treat as null
+    const resolvedCondition = (condition === "" || condition === undefined) ? null : condition;
+    // If hasWarranty was sent as an empty string (placeholder), treat as null
+    const resolvedHasWarranty = (hasWarranty === "" || hasWarranty === undefined) ? null : hasWarranty;
+    // If hasSize was sent as an empty string (placeholder), treat as null
+    const resolvedHasSize = (hasSize === "" || hasSize === undefined) ? null : hasSize;
+
     const newProduct = new Product({
       storeId:    vendorId,
       name,
@@ -104,11 +111,11 @@ const addProduct = async (req, res) => {
       video:      video  || "",
       status:     status || "active",
       superDeal:  superDeal || { isActive: false, dealPrice: 0, dealTitle: "", expiresAt: null },
-      condition:       condition        || "new",
-      hasWarranty:     hasWarranty      ?? false,
+      condition:       resolvedCondition,
+      hasWarranty:     resolvedHasWarranty,
       warrantyPeriod:  warrantyPeriod   || "",
       warrantyDetails: warrantyDetails  || "",
-      hasSize:    hasSize ?? false,
+      hasSize:    resolvedHasSize,
       sizes:      Array.isArray(sizes) ? sizes : [],
       // keep legacy fields in sync
       title:      name,
@@ -195,11 +202,12 @@ const editProduct = async (req, res) => {
     if (video       !== undefined) product.video       = video;
     if (status      !== undefined) product.status      = status;
     if (superDeal   !== undefined) product.superDeal   = superDeal;
-    if (condition        !== undefined) product.condition        = condition;
-    if (hasWarranty      !== undefined) product.hasWarranty      = hasWarranty;
+    // Treat empty-string placeholder as null (switch ON but no selection made)
+    if (condition   !== undefined) product.condition   = (condition   === "" ? null : condition);
+    if (hasWarranty !== undefined) product.hasWarranty = (hasWarranty === "" ? null : hasWarranty);
     if (warrantyPeriod   !== undefined) product.warrantyPeriod   = warrantyPeriod;
     if (warrantyDetails  !== undefined) product.warrantyDetails  = warrantyDetails;
-    if (hasSize !== undefined) product.hasSize = hasSize;
+    if (hasSize !== undefined) product.hasSize = (hasSize === "" ? null : hasSize);
     if (sizes   !== undefined) product.sizes   = Array.isArray(sizes) ? sizes : [];
 
     // Validate resolved numeric fields before saving

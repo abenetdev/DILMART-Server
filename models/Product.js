@@ -139,16 +139,18 @@ const ProductSchema = new mongoose.Schema(
     },
 
     // ── Product Condition ──────────────────────────────────────────────────
+    // null means the vendor did not specify a condition (not the same as "new")
     condition: {
       type:    String,
-      enum:    ["new", "used"],
-      default: "new",
+      enum:    ["new", "used", null],
+      default: null,
     },
 
     // ── Warranty ───────────────────────────────────────────────────────────
+    // null means the vendor did not specify warranty info (not the same as no warranty)
     hasWarranty: {
       type:    Boolean,
-      default: false,
+      default: null,
     },
     warrantyPeriod: {
       type:    String,
@@ -160,9 +162,10 @@ const ProductSchema = new mongoose.Schema(
     },
 
     // ── Size ───────────────────────────────────────────────────────────────
+    // null means the vendor did not specify size info
     hasSize: {
       type:    Boolean,
-      default: false,
+      default: null,
     },
     sizes: {
       type:    [String],
